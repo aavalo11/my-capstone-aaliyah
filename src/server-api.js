@@ -50,6 +50,8 @@
     getBuild: function (token, id) { return rpc("get_build", { p_id: id }, token); },
     match: function (token, link, buildId) { return fn("match-playlist", { link: link, build_id: buildId }, token); },
     search: function (token, q) { return fn("search-songs", { q: q }, token); },
+    // ADR 0032: edit a link already sent. remove holds the link's 0-based row positions.
+    edit: function (token, code, remove, add) { return fn("edit-link", { code: code, remove: remove, add: add }, token); },
     publish: function (token, buildId, title, remove, add) {
       return fn("publish-link", { build_id: buildId, title: title, remove: remove, add: add }, token);
     },

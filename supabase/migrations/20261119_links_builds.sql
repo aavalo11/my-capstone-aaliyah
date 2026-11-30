@@ -148,3 +148,24 @@ grant execute on function public.get_build(uuid), public.my_links(),
 -- Signed out, these returned nothing anyway (auth.uid() is null); this makes it explicit.
 revoke execute on function public.get_build(uuid), public.my_links(),
   public.rename_link(text, text), public.delete_link(text) from anon;
+
+-- ADR 0032: swap a sent link's songs in one transaction, so a friend never sees half an edit.
+-- Only the Edge Functions call this, with the secret key; the publishable key can't.
+create or replace function public.replace_link_tracks(p_code text, p_tracks jsonb, p_track_count int, p_matched_count int)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_id bigint;
+begin
+  select id into v_id from public.links where code = p_code and deleted_at is null for update;
+  if v_id is null then raise exception 'no-such-link' using errcode = 'P0002'; end if;
+  delete from public.link_tracks where link_id = v_id;
+  insert into public.link_tracks (link_id, position, source_title, source_artist, isrc, tier,
+    spotify_track_id, spotify_title, spotify_artists, artwork_url, duration_ms, near_track_id, near_title, near_artists)
+  select v_id, (t->>'position')::int, t->>'source_title', t->>'source_artist', null, t->>'tier',
+    t->>'spotify_track_id', t->>'spotify_title', t->>'spotify_artists', t->>'artwork_url',
+    nullif(t->>'duration_ms', '')::int, t->>'near_track_id', t->>'near_title', t->>'near_artists'
+  from jsonb_array_elements(p_tracks) t;
+  update public.links set track_count = p_track_count, matched_count = p_matched_count, updated_at = now() where id = v_id;
+end $$;
+
+revoke all on function public.replace_link_tracks(text, jsonb, int, int) from public, anon, authenticated;
+grant execute on function public.replace_link_tracks(text, jsonb, int, int) to service_role;

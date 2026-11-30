@@ -128,6 +128,13 @@ export class FakeSpotify {
         this.maybeFail("addTracks");
         this.playlists.get(id)!.uris.push(...uris);
       },
+      replaceTracks: async (id, uris) => {
+        this.calls.push({ method: "replaceTracks", args: [id, uris] });
+        this.maybeFail("replaceTracks");
+        const pl = this.playlists.get(id) ?? { name: "", description: "", uris: [] };
+        pl.uris = [...uris];
+        this.playlists.set(id, pl);
+      },
       removePlaylist: async (id) => {
         this.calls.push({ method: "removePlaylist", args: [id] });
         this.maybeFail("removePlaylist");

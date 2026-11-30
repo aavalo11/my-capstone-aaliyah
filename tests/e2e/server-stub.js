@@ -76,6 +76,22 @@ async function stubServer(ctx) {
     });
     return json(route, 200, { code, report: out, spotify_playlist_id: playlist });
   });
+  // edit-link (ADR 0032): only the caller's own link; kept rows in order, then added songs.
+  await ctx.route("**/functions/v1/edit-link", (route) => {
+    const b = bodyOf(route); calls.push({ fn: "edit", body: b });
+    if (!authed(route)) return json(route, 401, { error: "Sign in to make a link." });
+    const l = links.get(b.code);
+    if (!l || l.deleted || l.owner_token !== who(route)) return json(route, 404, { error: "That link isn't one of yours, or it was deleted." });
+    const removed = new Set(b.remove || []);
+    if (![...removed].every((p) => l.tracks.some((t) => t.position === p))) return json(route, 400, { error: "Those changes didn't add up. Reload the page and try again." });
+    const added = (b.add || []).map((id) => SONGS.find((x) => x.id === id)).map((s) => ({ source_title: s.title, source_artist: s.artists, tier: "added",
+      spotify_track_id: s.id, spotify_title: s.title, spotify_artists: s.artists, artwork_url: s.artwork, duration_ms: s.duration_ms,
+      near_track_id: null, near_title: null, near_artists: null }));
+    const rows = l.tracks.filter((t) => !removed.has(t.position)).concat(added).map((t, i) => ({ ...t, position: i }));
+    if (!rows.some((t) => t.spotify_track_id)) return json(route, 422, { error: "There are no songs left to put in the playlist." });
+    l.tracks = rows; l.matched_count = rows.filter((t) => t.spotify_track_id).length; l.updated_at = new Date().toISOString();
+    return json(route, 200, { code: b.code, tracks: rows });
+  });
   await ctx.route("**/rest/v1/rpc/get_build", (route) => {
     const s = started.get(bodyOf(route).p_id);
     if (!s) return json(route, 200, null);

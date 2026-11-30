@@ -245,7 +245,9 @@ then added songs in the order added. Its name is the sender's name for the link.
   matched.`
 - It contains the `exact` and `close` tracks in source order, **duplicates included**.
   Unmatched tracks are left out, and the other tracks keep their order.
-- v1 never edits or deletes a playlist after its link has been issued.
+- The sender can edit it after the link is issued: remove songs, or search and add some. The
+  link's code stays the same, so a friend sees the new list (ADR 0032). Deleting a link still
+  leaves the playlist on Crossfade's account (ADR 0031).
 
 ### R5 — Open a link (recipient) · from S7 AC 2, S8
 

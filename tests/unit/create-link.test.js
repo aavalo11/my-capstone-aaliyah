@@ -563,3 +563,95 @@ test("Negative: a blank search is refused without calling Spotify; a Spotify fai
   const f = await setup({ failures: [{ method: "searchAny", status: 500 }] });
   assert.deepEqual(await f.search("SZA"), { http: 502, body: { error: "Something failed on Spotify's side. Nothing was sent. Try again." } });
 });
+
+// --- ADR 0032: edit a link that's already been sent ---
+
+const EDIT_ERR = {
+  gone: "That link isn't one of yours, or it was deleted.",
+  none: "There's nothing to change.",
+  edit: "Those changes didn't add up. Reload the page and try again.",
+  empty: "There are no songs left to put in the playlist.",
+  crossfade: "Something failed on Crossfade's side. Nothing was sent. Try again.",
+  spotify: "Something failed on Spotify's side. Nothing was sent. Try again.",
+};
+const sent = async (opts = {}) => {
+  const s = await withExtra(opts);
+  const out = await s.run();
+  const code = out.body.code;
+  const [[playlistId]] = [...s.spotify.playlists];
+  const edit = (input) => s.build.editLink({ code, ...input }, s.deps);
+  return { ...s, code, playlistId, edit };
+};
+
+test("edit removes songs and adds one: the playlist and the rows match, positions renumbered, code kept", async () => {
+  const s = await sent();
+  const before = s.db.links[0].tracks;
+  const out = await s.edit({ remove: [0, 2], add: [EXTRA.id] });
+  assert.equal(out.http, 200);
+  assert.equal(out.body.code, s.code);
+  const rows = s.db.links[0].tracks;
+  assert.equal(rows.length, 52 - 2 + 1);
+  assert.deepEqual(rows.map((t) => t.position), Array.from({ length: 51 }, (_, i) => i));
+  assert.equal(rows[0].source_title, before[1].source_title, "row 1 is now first");
+  assert.deepEqual({ tier: rows.at(-1).tier, title: rows.at(-1).source_title, id: rows.at(-1).spotify_track_id }, { tier: "added", title: "Kill Bill", id: EXTRA.id });
+  const pl = s.spotify.playlists.get(s.playlistId);
+  assert.deepEqual(pl.uris, rows.filter((t) => t.spotify_track_id).map((t) => "spotify:track:" + t.spotify_track_id));
+  assert.equal(s.db.links[0].matched_count, pl.uris.length);
+  assert.equal(s.db.links[0].track_count, 51);
+});
+
+test("Negative: signed out, someone else's link, a deleted one, or a bad code are all 'not yours'", async () => {
+  const s = await sent();
+  s.deps.userId = null;
+  assert.deepEqual(await s.edit({ remove: [0] }), { http: 401, body: { error: "Sign in to make a link." } });
+  s.deps.userId = "someone-else";
+  assert.deepEqual(await s.edit({ remove: [0] }), { http: 404, body: { error: EDIT_ERR.gone } });
+  s.deps.userId = USER;
+  assert.deepEqual(await s.build.editLink({ code: "nope", remove: [0] }, s.deps), { http: 404, body: { error: EDIT_ERR.gone } });
+  s.db.links[0].deleted = true;
+  assert.deepEqual(await s.edit({ remove: [0] }), { http: 404, body: { error: EDIT_ERR.gone } });
+  assert.equal(s.spotify.count("replaceTracks"), 0);
+});
+
+test("Negative: nothing to change, nonsense edits, or an unknown added id change nothing", async () => {
+  for (const [input, err] of [[{}, EDIT_ERR.none], [{ remove: [99] }, EDIT_ERR.edit], [{ remove: ["0"] }, EDIT_ERR.edit],
+    [{ add: ["fake-1"] }, EDIT_ERR.edit], [{ add: ["0000000000000000000000"] }, EDIT_ERR.edit]]) {
+    const s = await sent();
+    const rows = JSON.stringify(s.db.links[0].tracks);
+    assert.deepEqual(await s.edit(input), { http: input.remove || input.add ? 400 : 400, body: { error: err } }, JSON.stringify(input));
+    assert.equal(s.spotify.count("replaceTracks"), 0);
+    assert.equal(JSON.stringify(s.db.links[0].tracks), rows);
+  }
+});
+
+test("Negative: removing every playable song is refused, nothing changed", async () => {
+  const s = await sent();
+  const all = s.db.links[0].tracks.map((t) => t.position);
+  assert.deepEqual(await s.edit({ remove: all }), { http: 422, body: { error: EDIT_ERR.empty } });
+  assert.equal(s.spotify.count("replaceTracks"), 0);
+});
+
+test("Negative: Spotify refusing the replace leaves the rows as they were", async () => {
+  const s = await sent({ failures: [{ method: "replaceTracks", status: 500 }] });
+  const rows = JSON.stringify(s.db.links[0].tracks);
+  assert.deepEqual(await s.edit({ remove: [0] }), { http: 502, body: { error: EDIT_ERR.spotify } });
+  assert.equal(JSON.stringify(s.db.links[0].tracks), rows);
+});
+
+test("Negative: the database failing after Spotify changed puts the playlist back", async () => {
+  const s = await sent({ dbFail: {} });
+  const urisBefore = [...s.spotify.playlists.get(s.playlistId).uris];
+  s.db.fail.replaceLinkTracks = true;
+  assert.deepEqual(await s.edit({ remove: [0, 1] }), { http: 500, body: { error: EDIT_ERR.crossfade } });
+  assert.deepEqual(s.spotify.playlists.get(s.playlistId).uris, urisBefore, "reverted");
+  assert.equal(s.spotify.count("replaceTracks"), 2);
+});
+
+test("if putting the playlist back also fails, the link and playlist are logged for a fix by hand", async () => {
+  const s = await sent({ failures: [{ method: "replaceTracks", call: 2, status: 503 }] });
+  s.db.fail.replaceLinkTracks = true;
+  assert.equal((await s.edit({ remove: [0] })).http, 500);
+  const entry = s.logs.find((l) => l.event === "revert-failed");
+  assert.equal(entry.data.code, s.code);
+  assert.equal(entry.data.spotify_playlist_id, s.playlistId);
+});

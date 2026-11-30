@@ -8,9 +8,10 @@ type Build = { id: string; owner_id: string | null; created_at: number; done: nu
 
 export class FakeDb implements Db {
   builds = new Map<string, Build>();
-  links: (SavedLink & { created_at: number })[] = [];
+  links: (SavedLink & { created_at: number; deleted?: boolean })[] = [];
   progress: { done?: number; total?: number; status?: string }[] = [];
-  fail: { buildTimesSince?: boolean; insertBuild?: boolean; saveLink?: boolean; saveDraft?: boolean; getBuild?: boolean } = {};
+  fail: { buildTimesSince?: boolean; insertBuild?: boolean; saveLink?: boolean; saveDraft?: boolean; getBuild?: boolean;
+    getLink?: boolean; replaceLinkTracks?: boolean } = {};
   onProgress?: (b: Build) => void;
   now: () => number = () => Date.now();
 
@@ -57,6 +58,21 @@ export class FakeDb implements Db {
 
   async linksSince(ownerId: string, sinceMs: number) {
     return this.links.filter((l) => l.owner_id === ownerId && l.created_at > sinceMs).length;
+  }
+
+  async getLink(code: string) {
+    if (this.fail.getLink) throw new Error("fake db down");
+    const l = this.links.find((x) => x.code === code);
+    return l ? { owner_id: l.owner_id, spotify_playlist_id: l.spotify_playlist_id, deleted: !!l.deleted, tracks: structuredClone(l.tracks) } : null;
+  }
+
+  async replaceLinkTracks(code: string, tracks: SavedLink["tracks"], trackCount: number, matchedCount: number) {
+    if (this.fail.replaceLinkTracks) throw new Error("fake db down");
+    const l = this.links.find((x) => x.code === code);
+    if (!l) throw new Error("no such link");
+    l.tracks = structuredClone(tracks);
+    l.track_count = trackCount;
+    l.matched_count = matchedCount;
   }
 
   async saveLink(link: SavedLink) {

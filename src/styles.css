@@ -364,3 +364,6 @@ a.near:hover, a.near:focus-visible { text-decoration: underline; }
   font-weight: 800; font-size: 13cqw; line-height: 1.02; letter-spacing: -.02em;
   overflow-wrap: anywhere; text-shadow: 0 1px 12px rgb(0 0 0 / .12);
 }
+
+/* ADR 0032: Edit songs on a link already sent. */
+.edit-songs-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }

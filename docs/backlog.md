@@ -497,7 +497,9 @@ so that I can fix it without making a new link.
 
 Added 2026-11-19, at the founder's request. Only the sender edits: friends never sign in
 (ADR 0006), and an edit-by-anyone link could be wiped by whoever it's forwarded to.
-**Not built.** It changes the real Spotify playlist, so it waits for Phase 10's server function.
+**Built 2026-11-29** (ADR 0032): Edit songs on the link page, through the `edit-link` function.
+Evidence is still NONE: a friend who tried the app asked for it (not an interview), and W02's
+Q4 asks for editing from the recipient's side, which this isn't.
 
 **Acceptance criteria**
 

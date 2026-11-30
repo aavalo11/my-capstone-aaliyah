@@ -85,6 +85,40 @@ async function friendSees(browser, code) {
   check("M4", !laptopRows.some((r) => r.code === code) && !phoneRows.some((r) => r.code === code) && removed.startsWith("This link was removed by whoever sent it."),
     `laptop lists it=${laptopRows.some((r) => r.code === code)}, phone lists it=${phoneRows.some((r) => r.code === code)}, friend="${removed.slice(0, 42)}"`);
 
+  // M7 (ADR 0032): edit a sent link — remove the first song, add one — and the friend's phone
+  // shows the new list under the same link. Cancel first, to show it changes nothing.
+  const code2 = await make(laptop, "road trip");
+  const friendBefore = await friendSees(browser, code2);
+  await laptop.goto(BASE + "/#/links/" + code2); await laptop.waitForSelector("#edit-songs");
+  await laptop.click("#edit-songs"); await laptop.waitForSelector("#draft-tracks");
+  const saveOffAtStart = await laptop.$eval("#publish", (b) => b.disabled);
+  await laptop.click("#edit-cancel"); await laptop.waitForSelector("#edit-songs");
+  const afterCancel = await friendSees(browser, code2);
+  await laptop.click("#edit-songs"); await laptop.waitForSelector("#draft-tracks");
+  await laptop.click("#draft-tracks li:nth-child(1) [data-toggle]");
+  await laptop.fill("#song-q", "test"); await laptop.click("#song-search button[type=submit]");
+  await laptop.waitForSelector("#song-results li"); await laptop.click("#song-results li:nth-child(1) [data-add]");
+  await laptop.click("#publish"); await laptop.waitForSelector("#edit-songs"); // back on the link page
+  const mine = txt(await laptop.textContent("#tracks"));
+  const after = await friendSees(browser, code2);
+  check("M7", saveOffAtStart && afterCancel === friendBefore && friendBefore.includes("Babydoll") && !after.includes("Babydoll") &&
+    after.includes("Test Song One") && after.includes("Added by") && mine.includes("Test Song One") && !mine.includes("Babydoll"),
+    `Save off until a change=${saveOffAtStart}, cancel changed nothing=${afterCancel === friendBefore}, friend lost Babydoll=${!after.includes("Babydoll")}, friend has added song=${after.includes("Test Song One")}`);
+
+  // M8 (negative): the server refusing an edit keeps the edit on screen with its message; the friend sees no change.
+  await laptop.click("#edit-songs"); await laptop.waitForSelector("#draft-tracks");
+  await laptop.click("#draft-tracks li:nth-child(2) [data-toggle]");
+  await laptop.route("**/functions/v1/edit-link", (r) => r.fulfill({ status: 502, contentType: "application/json",
+    body: JSON.stringify({ error: "Something failed on Spotify's side. Nothing was sent. Try again." }) }));
+  const beforeFail = await friendSees(browser, code2);
+  await laptop.click("#publish");
+  await laptop.waitForFunction(() => document.getElementById("draft-error").textContent);
+  const err8 = await laptop.textContent("#draft-error");
+  const kept8 = await laptop.$eval("#draft-tracks li:nth-child(2)", (li) => li.classList.contains("left-out"));
+  check("M8", err8 === "Something failed on Spotify's side. Nothing was sent. Try again." && kept8 && (await friendSees(browser, code2)) === beforeFail,
+    `error="${err8}", edit kept=${kept8}`);
+  await laptop.unroute("**/functions/v1/edit-link");
+
   // M5 (negative): Made by me can't reach the database → error state with Try again, nothing deleted.
   await laptop.route("**/rest/v1/rpc/my_links", (r) => r.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
   await laptop.goto("about:blank"); await laptop.goto(BASE + "/#/playlists/made");

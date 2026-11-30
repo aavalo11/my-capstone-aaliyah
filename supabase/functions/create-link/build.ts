@@ -6,6 +6,7 @@
 //   searchSongs    the edit screen's Spotify search, for songs to add.
 //   publishLink    the sender's edits applied to the draft, then R4's playlist and the link.
 //   createLink     match, then publish with no edits (the dry run, and most tests).
+//   editLink       the sender's edits to a link already sent: the playlist and the rows (ADR 0032).
 
 import { AppleError, MAX_TRACKS, parseAppleLink, type ApplePlaylist, type AppleTrack } from "./apple.ts";
 import { pickClose, type SpotifyCandidate } from "./match.ts";
@@ -36,6 +37,8 @@ export const MSG = {
   badEdit: "Those changes didn't add up. Reload the page and try again.",
   nothingLeft: "There are no songs left to put in the playlist.",
   badSearch: "Type a song or an artist to search.",
+  linkGone: "That link isn't one of yours, or it was deleted.",
+  noChange: "There's nothing to change.",
   failed: (side: "Apple Music" | "Spotify" | "Crossfade") => "Something failed on " + side + "'s side. Nothing was sent. Try again.",
 };
 
@@ -52,6 +55,9 @@ export type Db = {
   getBuild(id: string): Promise<{ owner_id: string | null; created_at: number; status: BuildStatus; draft: Draft | null } | null>;
   linksSince(ownerId: string, sinceMs: number): Promise<number>;
   saveLink(link: SavedLink): Promise<void>; // links + link_tracks; nothing half-saved
+  // ADR 0032: a sent link and its rows, or null; then its rows swapped in one transaction.
+  getLink(code: string): Promise<{ owner_id: string; spotify_playlist_id: string; deleted: boolean; tracks: SavedLink["tracks"] } | null>;
+  replaceLinkTracks(code: string, tracks: SavedLink["tracks"], trackCount: number, matchedCount: number): Promise<void>;
 };
 
 export type Tier = "exact" | "close" | "unmatched" | "added";
@@ -117,6 +123,7 @@ export type PublishOutcome = Outcome<{ code: string; report: Report; spotify_pla
 export type LinkOutcome = Outcome<{ code: string | null; report: Report }>;
 export type SongResult = { id: string; title: string; artists: string; artwork: string | null; duration_ms: number | null; explicit: boolean };
 export type SearchOutcome = Outcome<{ songs: SongResult[] }>;
+export type EditOutcome = Outcome<{ code: string; tracks: SavedLink["tracks"] }>;
 
 const fail = (http: number, error: string) => ({ http, body: { error } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -367,6 +374,94 @@ export async function publishLink(
   await progress("ok");
   deps.log("built", { build_id: buildId, matched: report.matched, added: added.length, removed: removed.size, ms: deps.now() - started });
   return { http: 200, body: { code, report, spotify_playlist_id: playlistId } };
+}
+
+// ---------- editLink: change a link that's already been sent (ADR 0032) ----------
+
+export async function editLink(input: { code?: unknown; remove?: unknown; add?: unknown }, deps: Deps): Promise<EditOutcome> {
+  const started = deps.now();
+  const owner = deps.userId;
+  if (!owner) return fail(401, MSG.signIn);
+
+  const remove = Array.isArray(input.remove ?? []) ? (input.remove ?? []) as unknown[] : null;
+  const add = Array.isArray(input.add ?? []) ? (input.add ?? []) as unknown[] : null;
+  if (!remove || !add || add.length > MAX_ADDED || !add.every((id) => typeof id === "string" && TRACK_ID.test(id)) ||
+      !remove.every((p) => Number.isInteger(p))) {
+    return fail(400, MSG.badEdit);
+  }
+  if (remove.length === 0 && add.length === 0) return fail(400, MSG.noChange);
+  if (typeof input.code !== "string" || !/^[A-Za-z0-9]{10}$/.test(input.code)) return fail(404, MSG.linkGone);
+  const code = input.code;
+
+  let link: Awaited<ReturnType<Db["getLink"]>>;
+  try {
+    link = await deps.db.getLink(code);
+  } catch (e) {
+    deps.log("db", { step: "edit-read", error: String(e) });
+    return fail(500, MSG.failed("Crossfade"));
+  }
+  // Someone else's link looks the same as no link, so codes can't be probed.
+  if (!link || link.deleted || link.owner_id !== owner) return fail(404, MSG.linkGone);
+  const positions = new Set(link.tracks.map((t) => t.position));
+  if (!remove.every((p) => positions.has(p as number))) return fail(400, MSG.badEdit);
+  const removed = new Set(remove as number[]);
+
+  let spotify: SpotifyPort;
+  try {
+    spotify = await deps.connectSpotify();
+  } catch (e) {
+    deps.log("spotify", { step: "token", ...spotifyInfo(e) });
+    return fail(502, MSG.failed("Spotify"));
+  }
+
+  const added: SongResult[] = new Array(add.length);
+  try {
+    await pool(add as string[], SEARCHES_AT_ONCE, async (id, i) => {
+      added[i] = toSong(await withRetry(() => spotify.getTrack(id), deps, started));
+    });
+  } catch (e) {
+    deps.log("spotify", { step: "get-track", ...spotifyInfo(e) });
+    if (e instanceof SpotifyError && e.status === 404) return fail(400, MSG.badEdit);
+    if (!(e instanceof SpotifyError)) throw e;
+    return fail(502, MSG.failed("Spotify"));
+  }
+
+  // Kept rows in their order, then the added songs; positions renumbered from 0.
+  const rows: SavedLink["tracks"] = [
+    ...link.tracks.filter((t) => !removed.has(t.position)),
+    ...added.map((s) => ({
+      position: 0, source_title: s.title, source_artist: s.artists, isrc: null, tier: "added" as Tier,
+      spotify_track_id: s.id, spotify_title: s.title, spotify_artists: s.artists,
+      artwork_url: s.artwork, duration_ms: s.duration_ms, near_track_id: null, near_title: null, near_artists: null,
+    })),
+  ].map((t, i) => ({ ...t, position: i }));
+  const uris = rows.filter((t) => t.spotify_track_id).map((t) => "spotify:track:" + t.spotify_track_id);
+  if (uris.length === 0) return fail(422, MSG.nothingLeft);
+  const before = link.tracks.filter((t) => t.spotify_track_id).map((t) => "spotify:track:" + t.spotify_track_id);
+
+  // Spotify first: if it refuses, nothing has changed anywhere.
+  try {
+    await withRetry(() => spotify.replaceTracks(link!.spotify_playlist_id, uris), deps, started);
+  } catch (e) {
+    deps.log("spotify", { step: "replace", ...spotifyInfo(e) });
+    if (!(e instanceof SpotifyError)) throw e;
+    return fail(502, MSG.failed("Spotify"));
+  }
+
+  // Then the rows, in one transaction. If that fails, put the playlist back as it was.
+  try {
+    await deps.db.replaceLinkTracks(code, rows, rows.length, uris.length);
+  } catch (e) {
+    deps.log("db", { step: "edit-save", error: String(e) });
+    try {
+      await spotify.replaceTracks(link.spotify_playlist_id, before);
+    } catch (e2) {
+      deps.log("revert-failed", { code, spotify_playlist_id: link.spotify_playlist_id, ...spotifyInfo(e2) }); // fix by hand
+    }
+    return fail(500, MSG.failed("Crossfade"));
+  }
+  deps.log("edited", { code, removed: removed.size, added: added.length, ms: deps.now() - started });
+  return { http: 200, body: { code, tracks: rows } };
 }
 
 // ---------- createLink: match, then publish with no edits ----------

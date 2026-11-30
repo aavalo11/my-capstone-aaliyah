@@ -98,6 +98,21 @@ export const realDb: Db = {
     const rows = await rest("links?select=id&owner_id=eq." + q(ownerId) + "&created_at=gt." + q(iso(sinceMs))) as unknown[];
     return rows.length;
   },
+  // ADR 0032: a sent link and its rows, for an edit.
+  async getLink(code) {
+    const [l] = await rest("links?select=id,owner_id,spotify_playlist_id,deleted_at&code=eq." + q(code)) as
+      { id: number; owner_id: string; spotify_playlist_id: string; deleted_at: string | null }[];
+    if (!l) return null;
+    const tracks = await rest("link_tracks?select=position,source_title,source_artist,isrc,tier,spotify_track_id," +
+      "spotify_title,spotify_artists,artwork_url,duration_ms,near_track_id,near_title,near_artists&link_id=eq." + l.id +
+      "&order=position") as SavedLink["tracks"];
+    return { owner_id: l.owner_id, spotify_playlist_id: l.spotify_playlist_id, deleted: l.deleted_at !== null, tracks };
+  },
+  // One transaction (supabase/migrations: replace_link_tracks), so a friend never sees half an edit.
+  async replaceLinkTracks(code, tracks, trackCount, matchedCount) {
+    await rest("rpc/replace_link_tracks", { method: "POST", body: JSON.stringify({
+      p_code: code, p_tracks: tracks, p_track_count: trackCount, p_matched_count: matchedCount }) });
+  },
   // links, then link_tracks. If the tracks fail, the link row is deleted again, so a friend
   // never opens a link with no songs.
   async saveLink(link: SavedLink) {

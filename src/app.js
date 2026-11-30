@@ -646,7 +646,10 @@
 
   // ADR 0029: the report, editable. Leave songs out, search Spotify to add some, then
   // Create playlist. Nothing reaches Spotify until that tap. onPublished gets publish-link's answer.
-  function editDraft(box, m, title, onPublished) {
+  // opts (ADR 0032, editing a link already sent): { saveLabel, savingLabel, intro,
+  // save(removePositions, addIds) → Promise, onCancel }. Without it, the button publishes.
+  function editDraft(box, m, title, onPublished, opts) {
+    opts = opts || {};
     var R = window.CrossfadeReport, draft = m.report, token = window.CrossfadeAuth.token();
     var removed = {}, added = [], found = null, searchNote = "", draftError = "", busy = false, lastQuery = "";
 
@@ -670,7 +673,7 @@
       var list = kept(), n = goingIn();
       var rows = draft.tracks.map(function (t) {
         var off = !!removed[t.position];
-        var note = off ? "Left out" : t.tier === "unmatched" ? "Not found on Spotify (US)" + (t.near ? " · Spotify has " + esc(t.near.title) : "")
+        var note = off ? "Left out" : t.tier === "added" ? "Added" : t.tier === "unmatched" ? "Not found on Spotify (US)" + (t.near ? " · Spotify has " + esc(t.near.title) : "")
           : t.spotify && t.spotify.title !== t.title ? "On Spotify: " + esc(t.spotify.title) + " · " + esc(t.spotify.artists) : "";
         return songRow(t, 'data-toggle="' + esc(t.position) + '"', off ? "Put back" : "Remove", note, off);
       }).join("");
@@ -685,20 +688,22 @@
           '<button class="pill" type="button" data-add="' + i + '"' + (have ? " disabled" : "") + ">" + (have ? "Added" : "+ Add") + "</button></li>";
       }).join("") + "</ul>" : '<p class="small muted" id="song-results">No songs found for that.</p>') : "";
 
+      var unchanged = opts.save && !added.length && !Object.keys(removed).some(function (k) { return removed[k]; });
       box.innerHTML = '<div class="card" id="build-report">' + reportSummary({ tracks: list }) +
-        '<div class="draft-actions"><button class="btn" type="button" id="publish"' + (n === 0 || busy ? " disabled" : "") + ">" +
-          (busy ? "Creating playlist…" : "Create playlist") + "</button>" +
+        '<div class="draft-actions"><button class="btn" type="button" id="publish"' + (n === 0 || busy || unchanged ? " disabled" : "") + ">" +
+          (busy ? (opts.savingLabel || "Creating playlist…") : (opts.saveLabel || "Create playlist")) + "</button>" +
+          (opts.onCancel ? '<button class="btn quiet" type="button" id="edit-cancel">Cancel</button>' : "") +
           '<span class="small muted" id="draft-count">' + n + (n === 1 ? " song goes" : " songs go") + " in the playlist</span></div>" +
         '<div class="field-error" id="draft-error" role="alert">' + esc(draftError) + "</div>" +
         (m.publishable ? "" : '<p class="small">None of these songs were found on Spotify (US). Add songs below to make a playlist anyway.</p>') +
-        '<p class="small muted">Tap Remove to leave a song out, or search to add one. Nothing reaches Spotify until you tap Create playlist.</p>' +
+        '<p class="small muted">' + esc(opts.intro || "Tap Remove to leave a song out, or search to add one. Nothing reaches Spotify until you tap Create playlist.") + "</p>" +
         // Search sits above the list, so adding a song doesn't mean scrolling past every song.
         '<form id="song-search" class="song-search" role="search"><label for="song-q">Add a song from Spotify</label>' +
           '<div class="search-row"><input id="song-q" type="search" autocomplete="off" placeholder="Song or artist" value="' + esc(lastQuery) + '">' +
           '<button class="btn quiet" type="submit">Search</button></div>' +
           '<div class="field-error" id="search-error" role="alert">' + esc(searchNote) + "</div></form>" + results +
         (added.length ? '<h3 class="small" style="margin:14px 0 4px">Songs you added</h3><ol class="list" id="added-tracks">' + addedRows + "</ol>" : "") +
-        '<details open><summary class="small">All ' + esc(draft.tracks.length) + " songs from Apple Music</summary>" +
+        '<details open><summary class="small">All ' + esc(draft.tracks.length) + (opts.save ? " songs in the playlist" : " songs from Apple Music") + "</summary>" +
           '<ol class="list" id="draft-tracks">' + rows + "</ol></details>" +
         "</div>";
       wire();
@@ -730,11 +735,14 @@
           var q2 = document.getElementById("song-q"); if (q2) q2.focus();
         }, function (err) { found = null; searchNote = serverError(err); render(); });
       };
+      var cancel = document.getElementById("edit-cancel");
+      if (cancel) cancel.onclick = opts.onCancel;
       document.getElementById("publish").onclick = function () {
         if (busy) return;
         busy = true; draftError = ""; render();
         var remove = Object.keys(removed).filter(function (k) { return removed[k]; }).map(Number);
-        window.CrossfadeServer.publish(token, m.build_id, title, remove, added.map(function (s) { return s.id; })).then(function (pub) {
+        var ids = added.map(function (s) { return s.id; });
+        (opts.save ? opts.save(remove, ids) : window.CrossfadeServer.publish(token, m.build_id, title, remove, ids)).then(function (pub) {
           busy = false; onPublished(pub);
         }, function (err) { busy = false; draftError = serverError(err); render(); });
       };
@@ -808,11 +816,31 @@
         // Links saved online (ADR 0029) open anywhere. Older ones lived only in this browser (ADR 0010).
         after: '<p class="small muted pl-sub" id="share-msg" role="status">' + (link.server ? "" :
           "This link was made before Crossfade saved links online, so it opens only on this device.") + "</p>" }) +
-      '<div class="card">' + (hasSongs
+      (hasSongs && link.server ? '<div class="edit-songs-bar"><button class="btn quiet" type="button" id="edit-songs">Edit songs</button>' +
+        '<span class="small muted" id="edit-saved" role="status"></span></div>' : "") +
+      '<div class="card" id="link-songs">' + (hasSongs
         ? window.CrossfadeReport.list(report.tracks)
         : stateBlock("No songs in this link", "Make a new link to send this playlist with its songs.",
             '<a class="btn quiet" href="#/create">Make a link</a>')) + "</div>";
     wireShare(document.getElementById("share-link"), document.getElementById("share-msg"), link.title, url);
+
+    // ADR 0032: edit the songs of a link already sent. The friend's link shows the new list.
+    var editBtn = document.getElementById("edit-songs");
+    if (editBtn) editBtn.onclick = function () {
+      var box = document.getElementById("link-songs");
+      editBtn.parentNode.style.display = "none";
+      editDraft(box, { report: { tracks: report.tracks }, publishable: true }, link.title, function () {
+        renderLink(code); // reload from the database, so this page shows what the friend sees
+      }, {
+        saveLabel: "Save changes", savingLabel: "Saving…",
+        intro: "Tap Remove to take a song out, or search to add one. Your friend's link updates when you tap Save changes.",
+        // Rows are numbered from 1 on screen; the server counts from 0.
+        save: function (remove, ids) {
+          return window.CrossfadeServer.edit(window.CrossfadeAuth.token(), code, remove.map(function (p) { return p - 1; }), ids);
+        },
+        onCancel: function () { renderLink(code); },
+      });
+    };
   }
 
   // ADR 0028: the phone's share sheet with the friend's link, or a copy where there isn't one.

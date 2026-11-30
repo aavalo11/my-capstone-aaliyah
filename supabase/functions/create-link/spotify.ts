@@ -119,6 +119,13 @@ export function getTrack(accessToken: string, id: string): Promise<unknown> {
   return call(API + "/tracks/" + encodeURIComponent(id) + "?market=US", { headers: { Authorization: "Bearer " + accessToken } });
 }
 
+// ADR 0032: replace a playlist's whole song list. PUT takes up to 100; the rest are appended.
+// Checked against the real API 2026-11-29: PUT /items replaces, the old /tracks path is 403.
+export async function replaceItems(accessToken: string, playlistId: string, uris: string[]): Promise<void> {
+  await call(API + "/playlists/" + encodeURIComponent(playlistId) + "/items", json(accessToken, "PUT", { uris: uris.slice(0, 100) }));
+  if (uris.length > 100) await addItems(accessToken, playlistId, uris.slice(100));
+}
+
 // R1 cleanup: remove a playlist from Crossfade's library, Spotify's only form of delete.
 export async function removePlaylist(accessToken: string, playlistId: string): Promise<void> {
   const uris = encodeURIComponent("spotify:playlist:" + playlistId);
@@ -134,6 +141,7 @@ export type SpotifyPort = {
   search(title: string, artist: string): Promise<SpotifyCandidateRaw[]>;
   searchAny(q: string): Promise<SpotifyCandidateRaw[]>; // ADR 0029: the edit screen's free search
   getTrack(id: string): Promise<SpotifyCandidateRaw>; // ADR 0029: checks an added song
+  replaceTracks(playlistId: string, uris: string[]): Promise<void>; // ADR 0032: edit after sending
   createPlaylist(name: string, description: string): Promise<{ id: string }>;
   addTracks(playlistId: string, uris: string[]): Promise<void>;
   removePlaylist(playlistId: string): Promise<void>;
@@ -154,5 +162,6 @@ export async function connectSpotify(env: { clientId: string; clientSecret: stri
     createPlaylist: (name, description) => createPlaylist(t, name, description),
     addTracks: (id, uris) => addItems(t, id, uris),
     removePlaylist: (id) => removePlaylist(t, id),
+    replaceTracks: (id, uris) => replaceItems(t, id, uris),
   };
 }
