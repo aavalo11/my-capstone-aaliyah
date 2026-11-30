@@ -34,8 +34,8 @@ finding, and the rest of this document is organized around fixing it.
 | **W01** | Interview 1 — undergrad, Spotify via family plan, DJs at KTP events | `docs/research/interview-01.md` | Conducted 2026-09-10, in person. Notes transcribed verbatim. |
 | **SELF-01** | Own observed behaviour — receiving a playlist screenshot | not yet created | **Not logged.** Claimed in `01-concept-brief.md` but never recorded as an observation. |
 | **CB-01** | Own logged unknown — catalog match quality | `docs/01-concept-brief.md` line 19 | Written 2026-09-17 |
-| **W02** | Person who has had a playlist stranded on the wrong service | `docs/research/interview-02.md` | **Not run** (file is empty scaffolding) |
-| **W03** | Second person, same problem | not yet created | **Not run** |
+| **W02** | Interview 2: Spotify user, Television, Radio and Film major | `docs/research/interview-02.md` | Conducted 2026-10-10, in person; logged 2026-11-29. Interviewer's rough notes, **not confirmed verbatim**; own questions, wording not recorded. |
+| **W03** | Second person, same problem | `docs/research/interview-03.md` | **Not run** (template ready) |
 
 ### Evidence hygiene — fix before this is presented
 
@@ -249,8 +249,13 @@ benchmark, because it's a property of the catalog, not a pass/fail on one playli
 reason text became `Not found on Spotify (US)`, because v1 can't tell "not on Spotify"
 from "not found."
 
-**Evidence.** **NONE.** Founder assumption; the intent is stated in
-`01-concept-brief.md` but no observation backs it. Test in W02 Q1.
+**Evidence.** **W02, moderate** (added 2026-11-29). W02 notes, Q3: "typing the song and
+adding it to a playlist can be tedious and time consuming so it steers me away from making a
+new playlist"; Q1: "it can sometimes be annoying when my friend wants to send me a playlist
+that I like but we dont have a compatable listening platform." Both describe a habit, not one
+specific time, and are the interviewer's notes rather than verbatim speech. **W01 points the
+other way** ("doesn't mind not being able to work with other music services"). W02's "it would
+be convenient" line is a hypothetical and isn't counted. W03 is the tiebreak.
 Match-quality risk is logged as CB-01.
 
 ---
@@ -612,7 +617,7 @@ collaboration, downloads, DJ export, buy links, remembered corrections.
 2. **Log SELF-01.** It is legitimate evidence only if it actually happened. Record:
    date, what was received, what you did, how many tracks you typed before stopping,
    what you lost by giving up.
-3. **Run W02 and W03** with two people who have had a playlist stranded on the wrong
+3. **Run W03** (W02 done: run 2026-10-10, logged 2026-11-29, supports S7 moderately) with people who have had a playlist stranded on the wrong
    service. They do not have to want the product. Open with the job, never the app:
    - Tell me about the last time someone sent you music you couldn't just play. What did
      you do next?
