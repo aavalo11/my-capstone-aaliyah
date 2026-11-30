@@ -19,9 +19,9 @@ cd ..
 
 `run.js` starts `python3 -m http.server` on port 8123, runs every file in its `CHECKS` list
 (`link-crud.js`, `link-crud-fixes.js`, `playlists.js`, `auth.js`, `profile.js`, `s7.js`,
-`create-edit.js`), and stops the server. Any failing check makes it exit with 1.
+`create-edit.js`, `my-links.js`), and stops the server. Any failing check makes it exit with 1.
 
-**Pass signal:** `9/9`, `13/13`, `13/13`, `9/9`, `8/8`, `4/4`, `10/10`, then
+**Pass signal:** `9/9`, `13/13`, `13/13`, `9/9`, `8/8`, `4/4`, `10/10`, `6/6`, then
 `All browser checks passed`. S7 AC2 passes since 2026-11-19 (links are saved online,
 ADR 0029). Any failure is new.
 

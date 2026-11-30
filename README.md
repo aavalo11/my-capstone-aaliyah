@@ -35,14 +35,24 @@ profile icon (top left) → **Sign in with Google**, and you land on *Account*, 
 Supabase. If Account says *Couldn't load your profile*, the free Supabase project is
 probably paused (see *Things that went wrong* below).
 
+**The MVP flow, end to end:** signed in, open **Create**, paste a shared US Apple Music
+playlist link (for example
+`https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D`) and a name, tap
+**Create link**. You see *Matching 12 of 53…*, then the report with **Create playlist** at
+the top (remove songs or search to add some first if you like). Tap it: a real Spotify
+playlist is made on Crossfade's account and you get the link with **Share**. Open that link
+in a private window or on a phone: no sign-in, the songs, and **Play in Spotify**. The
+matching runs on Crossfade's Supabase Edge Functions, so this needs the internet but no
+keys on your machine.
+
 **Secrets:** the app itself needs no `.env`. Its Supabase URL and **publishable** key are
 public by design and already in `src/config.js`. The `.env` is only for the terminal
 scripts in `scripts/`. `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` come from the
 Crossfade Spotify developer app (developer.spotify.com → Dashboard → the app → Settings).
 `SPOTIFY_REFRESH_TOKEN` comes from `scripts/spotify-refresh-token.ts`. The three Spotify
 values are also set as Supabase secrets for the Edge Functions (ADR 0029).
-`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` can be copied from `src/config.js`. There's
-no login, so there's nothing to sign in to (backlog S14).
+`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` can be copied from `src/config.js`. Senders
+sign in with Google (ADR 0019); friends opening a link never sign in.
 
 **Tests:**
 
@@ -51,6 +61,8 @@ node --test tests/unit/*.test.js                               # no install
 cd tests && npm install && npx playwright install chromium && cd ..   # first time only
 node tests/e2e/run.js
 ```
+
+What each test covers, and what isn't tested and why: `docs/test-plan.md`.
 
 ---
 
@@ -68,8 +80,8 @@ Each phase links to what it produced. Dates are from the commit history.
 | 6 | **Architecture and stack** | Oct 8–16 | `docs/03-architecture.md` (CP-M3); Supabase + plain HTML (ADR 0007), Netlify (ADR 0008) | Done |
 | 7 | **Front end** | Oct 8–26 | `src/`: Home, Create, link CRUD (ADR 0010), the friend's match report (ADR 0009); `tests/` | Done, on sample data |
 | 8 | **Outside services** | Oct 29–Nov 3 | Read Apple's public share page, no key (ADR 0012); first outside call (ADR 0013); pay for Spotify Premium (ADR 0014) | Done |
-| 9 | **The bridge: `create-link`** | Nov 5 → | Apple reader, R2 matching, steps 1–9 with retries and cleanup, 85 unit tests, a dry run against a real playlist, and Create playing it back (ADR 0015) | **In progress**, fake Spotify |
-| 10 | **Deploy and go live** | next | Crossfade's Spotify credentials, database migration, Edge Function, Create calls it for real, then the demo test | Not started |
+| 9 | **The bridge: `create-link`** | Nov 5–19 | Apple reader, R2 matching, steps 1–9 with retries and cleanup, a dry run against a real playlist (ADR 0015) | Done |
+| 10 | **Deploy and go live** | Nov 19–29 | Spotify credentials; the links/builds migration; three Edge Functions with edit-before-publish (ADR 0029); Create, the friend's page and Made by me on the real database (ADR 0031); Cloudflare Pages (ADR 0027); `docs/test-plan.md` | **Done** (CP-M4) |
 | 11 | **Benchmark and demo** | after 10 | Match-rate benchmark (PRD §8) on 5 playlists, then the six-shot screen recording | Not started |
 
 ### Phase 9 on screen
