@@ -110,7 +110,7 @@ $$;
 create or replace function public.my_links()
 returns jsonb language sql stable security definer set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-      'code', l.code, 'title', l.title, 'apple_url', l.source_url, 'owner', l.apple_owner,
+      'code', l.code, 'title', l.title, 'apple_url', l.source_url, 'apple_name', l.apple_name, 'owner', l.apple_owner,
       'artwork_url', l.artwork_url, 'spotify_playlist_id', l.spotify_playlist_id,
       'track_count', l.track_count, 'matched_count', l.matched_count,
       'created_at', l.created_at, 'updated_at', l.updated_at)

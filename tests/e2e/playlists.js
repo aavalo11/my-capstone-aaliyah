@@ -88,6 +88,8 @@ const NEAR = SAMPLE.tracks.filter((t) => t.tier === "unmatched" && t.near).lengt
 
   // P6f: a link code that isn't on this device says so, and a deleted one says it was deleted.
   await p.goto(BASE + "/#/links/nope");
+  // The link page asks the database first now (ADR 0031), so wait for it to finish loading.
+  await p.waitForFunction(() => !/Loading…/.test(document.getElementById("view").innerText));
   const nope = txt(await p.textContent("#view"));
   check("P6f", nope.includes("That link isn't here"), `"${nope.slice(0, 50)}"`);
 
@@ -117,6 +119,7 @@ const NEAR = SAMPLE.tracks.filter((t) => t.tier === "unmatched" && t.near).lengt
   await p.evaluate(() => {
     const s = JSON.parse(localStorage.getItem("crossfade-session-v1"));
     s.user = { id: "someone-else", email: "other@example.com", name: "Someone Else", avatar_url: "" };
+    s.access_token = "someone-else-token"; // another account has its own session (the server scopes my_links by it)
     localStorage.setItem("crossfade-session-v1", JSON.stringify(s));
   });
   await p.goto(BASE + "/#/playlists/made"); await p.waitForSelector("#my-links .card");

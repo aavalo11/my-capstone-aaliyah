@@ -187,23 +187,70 @@
     return location.origin + location.pathname.replace(/[^/]*$/, "") + "p.html?code=" + encodeURIComponent(code);
   }
 
+  // ---------- your links: Crossfade's database first (ADR 0029, 0031) ----------
+  // my_links gives the signed-in sender's own links on any device. This browser's copy adds the
+  // songs for a link made here, and holds links made before links were saved online, which
+  // stay listed as "On this device only". Resolves newest first; rejects if the server can't
+  // be reached (err.name "network" / "signed-out").
+  function fetchMyLinks() {
+    var local = [];
+    try { local = window.CrossfadeLinks.list(); } catch (e) { local = []; /* the server copy is enough */ }
+    var byCode = {};
+    local.forEach(function (l) { byCode[l.code] = l; });
+    return window.CrossfadeServer.myLinks(window.CrossfadeAuth.token()).then(function (server) {
+      var online = {};
+      var rows = (Array.isArray(server) ? server : []).map(function (sv) {
+        online[sv.code] = true;
+        var mine = byCode[sv.code];
+        var report = Object.assign({ tracks: [] }, mine && mine.report, {
+          name: sv.apple_name || (mine && mine.report && mine.report.name) || null,
+          owner: sv.owner || null, artwork: sv.artwork_url || null, spotify_playlist_id: sv.spotify_playlist_id || null,
+        });
+        return { code: sv.code, title: sv.title, apple_url: sv.apple_url, created_at: sv.created_at, updated_at: sv.updated_at,
+          server: true, track_count: sv.track_count, matched_count: sv.matched_count, report: report };
+      });
+      // A copy marked server but missing online was deleted there (or on another device): not listed.
+      var legacy = local.filter(function (l) { return !l.server && !online[l.code]; }).map(function (l) {
+        return Object.assign({}, l, { legacy: true });
+      });
+      return rows.concat(legacy).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
+    });
+  }
+
+  // What to tell the sender when a database change fails.
+  function myLinkError(err) {
+    if (err && err.name === "signed-out") return "Your sign-in ran out. Sign in again, then try once more.";
+    if (err && (err.name === "network" || err.name === "http" || err.name === "not-configured")) return "Couldn't reach Crossfade. Nothing changed. Try again.";
+    return linkError(err);
+  }
+
   // The one row being renamed or deleted: { code, kind: "rename" | "delete", value, error }, or null.
   var linkMode = null;
+  var myLinksCache = null; // the last list fetched, so opening Rename doesn't refetch
 
   // notice: a message above the list, for a change that no longer has a row to show it in.
   function loadMyLinks(mode, notice) {
     var box = document.getElementById("my-links");
     if (!box) return;
     linkMode = mode || null;
-    var top = notice ? '<div class="notice" role="status">' + esc(notice) + "</div>" : "";
-    var rows;
-    try { rows = window.CrossfadeLinks.list(); } catch (e) {
+    // Opening Rename or Delete redraws from the list already on screen; anything else refetches.
+    if (linkMode && myLinksCache) { drawMyLinks(box, myLinksCache, notice); return; }
+    if (!myLinksCache) box.innerHTML = '<div class="card">' + stateBlock("Loading…", "") + "</div>";
+    fetchMyLinks().then(function (rows) {
+      myLinksCache = rows;
+      if (document.getElementById("my-links") === box) drawMyLinks(box, rows, notice);
+    }, function (err) {
+      myLinksCache = null;
       box.innerHTML = '<div class="card">' + stateBlock("Couldn't read your links",
-        "This browser wouldn't open Crossfade's saved links. Nothing was deleted.",
+        err && err.name === "signed-out" ? "Your sign-in ran out. Sign in again to see them. Nothing was deleted."
+          : "Crossfade couldn't load your links. Nothing was deleted.",
         '<button class="btn quiet" type="button" id="links-retry">Try again</button>') + "</div>";
       document.getElementById("links-retry").onclick = function () { loadMyLinks(); };
-      return;
-    }
+    });
+  }
+
+  function drawMyLinks(box, rows, notice) {
+    var top = notice ? '<div class="notice" role="status">' + esc(notice) + "</div>" : "";
     if (linkMode && !rows.some(function (r) { return r.code === linkMode.code; })) linkMode = null;
     if (!rows.length) {
       box.innerHTML = top + '<div class="card">' + stateBlock("No links yet",
@@ -221,7 +268,7 @@
       var head = window.CrossfadeReport.playlistCover({ artwork: r.report && r.report.artwork, title: r.title, appleName: r.report && r.report.name }, "row-art") +
         '<div class="grow"><a class="title" href="#/links/' + esc(r.code) + '">' + esc(r.title) + "</a>" +
         '<div class="small muted">Playlist' + (owner ? " · " + esc(owner) : "") +
-        " · Made " + esc(formatDate(r.created_at)) + "</div>";
+        " · Made " + esc(formatDate(r.created_at)) + (r.legacy ? " · On this device only" : "") + "</div>";
       var err = editing && editing.error ? '<div class="field-error" role="alert">' + esc(editing.error) + "</div>" : "";
 
       if (editing && editing.kind === "rename") {
@@ -256,19 +303,51 @@
         loadMyLinks({ code: code, kind: "delete" });
         var b = box.querySelector("[data-confirm-delete]"); if (b) b.focus();
       });
-      on("[data-cancel]", function () { loadMyLinks(); });
+      // Backing out changes nothing, so it redraws at once from the list on screen.
+      var backOut = function () { linkMode = null; drawMyLinks(box, rows); };
+      on("[data-cancel]", backOut);
+      var row = rows.filter(function (x) { return x.code === code; })[0] || {};
+      // This browser's copy follows the database, so other tabs on this device redraw too.
+      var localToo = function (fn) { try { fn(); } catch (e) { /* no copy here, or already gone */ } };
       on("[data-confirm-delete]", function () {
-        try { window.CrossfadeLinks.remove(code); loadMyLinks(); } catch (e) { gone(code, e); }
+        if (!row.server) {
+          try { window.CrossfadeLinks.remove(code); loadMyLinks(); } catch (e) { gone(code, e); }
+          return;
+        }
+        // ADR 0031: delete marks the link removed online, so the friend's page says so.
+        this.disabled = true; // one tap, one request
+        window.CrossfadeServer.remove(window.CrossfadeAuth.token(), code).then(function (ok) {
+          localToo(function () { window.CrossfadeLinks.remove(code); });
+          if (!ok) loadMyLinks(null, LINK_ERRORS["not-found"]);
+          else loadMyLinks();
+        }, function (err) {
+          loadMyLinks({ code: code, kind: "delete", error: myLinkError(err) });
+        });
       });
       if (li.querySelector("[data-cancel]")) li.onkeydown = function (e) {
-        if (e.key === "Escape") { e.preventDefault(); loadMyLinks(); }
+        if (e.key === "Escape") { e.preventDefault(); backOut(); }
       };
       var form = li.querySelector("[data-rename-form]");
       if (form) form.onsubmit = function (e) {
         e.preventDefault();
         var value = form.querySelector("input").value;
         linkMode.value = value;
-        try { window.CrossfadeLinks.rename(code, value); loadMyLinks(); } catch (err) { gone(code, err); }
+        if (!row.server) {
+          try { window.CrossfadeLinks.rename(code, value); loadMyLinks(); } catch (err) { gone(code, err); }
+          return;
+        }
+        var problem = window.CrossfadeLinks.checkTitle(value);
+        if (problem) { gone(code, { name: problem }); return; }
+        // Same name: nothing to change (U-2), so updated_at stays put.
+        if (value.trim() === row.title) { loadMyLinks(); return; }
+        form.querySelector("button[type=submit]").disabled = true; // one tap, one request
+        window.CrossfadeServer.rename(window.CrossfadeAuth.token(), code, value.trim()).then(function (ok) {
+          if (!ok) { localToo(function () { window.CrossfadeLinks.remove(code); }); loadMyLinks(null, LINK_ERRORS["not-found"]); return; }
+          localToo(function () { window.CrossfadeLinks.rename(code, value); });
+          loadMyLinks();
+        }, function (err) {
+          loadMyLinks({ code: code, kind: "rename", value: value, error: myLinkError(err) });
+        });
       };
     });
   }
@@ -290,21 +369,26 @@
   function loadRecent() {
     var box = document.getElementById("recent");
     var stats = document.getElementById("stats");
-    var rows;
-    try {
-      rows = window.CrossfadeAuth.user() ? window.CrossfadeLinks.list() : [];
-    } catch (err) {
+    if (!window.CrossfadeAuth.user()) { drawRecent(box, stats, []); return; }
+    box.innerHTML = '<div class="card">' + stateBlock("Loading…", "") + "</div>";
+    fetchMyLinks().then(function (rows) {
+      if (document.getElementById("recent") === box) drawRecent(box, stats, rows);
+    }, function () {
+      if (document.getElementById("recent") !== box) return;
       stats.innerHTML = '<div class="card">' + stateBlock("No numbers yet", "They come from your saved playlists.") + "</div>";
       box.innerHTML = '<div class="card">' + stateBlock("Couldn't load your playlists",
-        "This browser wouldn't open your saved playlists. Nothing was deleted.",
+        "Crossfade couldn't load your saved playlists. Nothing was deleted.",
         '<button class="btn quiet" type="button" id="retry">Try again</button>') + "</div>";
       document.getElementById("retry").onclick = loadRecent;
-      return;
-    }
+    });
+  }
+
+  function drawRecent(box, stats, rows) {
     rows = rows.map(function (r) {
       var t = (r.report && r.report.tracks) || [];
-      return { code: r.code, title: r.title, created_at: r.created_at, track_count: t.length,
-        matched_count: t.filter(function (x) { return x.tier !== "unmatched"; }).length };
+      return { code: r.code, title: r.title, created_at: r.created_at,
+        track_count: typeof r.track_count === "number" ? r.track_count : t.length,
+        matched_count: typeof r.matched_count === "number" ? r.matched_count : t.filter(function (x) { return x.tier !== "unmatched"; }).length };
     });
     if (!rows.length) {
       stats.innerHTML = '<div class="card">' + stateBlock("No numbers yet", "Send a playlist and they show up here.") + "</div>";
@@ -681,15 +765,36 @@
   // A link you made: its songs, each opening in Spotify.
   function renderLink(code) {
     var link;
-    try { link = window.CrossfadeLinks.get(code); } catch (e) {
-      view.innerHTML = '<a class="back" href="#/playlists/made">‹ Playlists</a><div class="card">' + stateBlock("Couldn't open this link",
-        "Crossfade couldn't read the links saved on this device. Nothing was deleted.",
-        '<button class="btn quiet" type="button" onclick="location.reload()">Try again</button>') + "</div>";
+    try { link = window.CrossfadeLinks.get(code); } catch (e) { link = undefined; }
+    // ADR 0031: a link made on another device has no copy here. Load it from the database,
+    // but only if it's one of yours (my_links); a friend's link opens on their page instead.
+    if ((!link || link.server) && window.CrossfadeAuth.user()) {
+      view.innerHTML = '<a class="back" href="#/playlists/made">‹ Playlists</a><div class="card">' + stateBlock("Loading…", "") + "</div>";
+      Promise.all([fetchMyLinks(), window.CrossfadeServer.getLink(code)]).then(function (r) {
+        var row = r[0].filter(function (x) { return x.code === code; })[0], d = r[1];
+        if (location.hash !== "#/links/" + code) return;
+        if (!row || !d || d.removed) { drawLink(code, null); return; }
+        drawLink(code, { code: code, title: row.title, server: true, report: Object.assign({}, row.report, {
+          tracks: window.CrossfadeReport.fromRows(d.tracks, d.sender) }) });
+        // The database is right; bring this browser's copy up to date for Home and other tabs.
+        if (link && link.title !== row.title) { try { window.CrossfadeLinks.rename(code, row.title); } catch (e) { /* fine */ } }
+      }, function () { drawLinkError(); });
       return;
     }
+    if (link === undefined) { drawLinkError(); return; }
+    drawLink(code, link);
+  }
+
+  function drawLinkError() {
+    view.innerHTML = '<a class="back" href="#/playlists/made">‹ Playlists</a><div class="card">' + stateBlock("Couldn't open this link",
+      "Crossfade couldn't load it. Nothing was deleted.",
+      '<button class="btn quiet" type="button" onclick="location.reload()">Try again</button>') + "</div>";
+  }
+
+  function drawLink(code, link) {
     if (!link || link.deleted_at) {
       view.innerHTML = '<a class="back" href="#/playlists/made">‹ Playlists</a><div class="card">' + stateBlock(
-        link ? "You deleted this link" : "That link isn't here", link ? "Anyone you sent it to sees it was removed." : "It may have been made on another device.",
+        link ? "You deleted this link" : "That link isn't here", link ? "Anyone you sent it to sees it was removed." : "It isn't one of your links, or it was deleted.",
         '<a class="btn quiet" href="#/create">Make a link</a>') + "</div>";
       return;
     }

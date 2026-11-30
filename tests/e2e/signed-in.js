@@ -5,15 +5,20 @@ const USER = { id: "test-user", email: "sender@example.com", name: "Test Sender"
 
 const { stubServer } = require("./server-stub");
 
+// Each browser context gets its own session token, so the FAKE server (which scopes my_links by
+// token, as the real one does by account) treats a fresh context as a fresh sender.
+let contexts = 0;
+
 async function signedIn(ctx) {
   await stubServer(ctx);
-  await ctx.addInitScript((user) => {
+  const token = "test-token-" + (++contexts);
+  await ctx.addInitScript(([user, token]) => {
     if (!localStorage.getItem("crossfade-session-v1")) {
       localStorage.setItem("crossfade-session-v1", JSON.stringify({
-        access_token: "test-token", refresh_token: "test-refresh", expires_at: Date.now() + 3600e3, user,
+        access_token: token, refresh_token: "test-refresh", expires_at: Date.now() + 3600e3, user,
       }));
     }
-  }, USER);
+  }, [USER, token]);
   return ctx;
 }
 

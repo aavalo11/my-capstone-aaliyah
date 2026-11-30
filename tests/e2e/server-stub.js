@@ -30,6 +30,8 @@ function code10() {
 const json = (route, status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const bodyOf = (route) => { try { return JSON.parse(route.request().postData() || "{}"); } catch (e) { return {}; } };
 const authed = (route) => /^Bearer \S+/.test(route.request().headers()["authorization"] || "");
+// Who's asking: the session token stands in for the account, as auth.uid() does on the server.
+const who = (route) => (route.request().headers()["authorization"] || "").replace(/^Bearer /, "");
 
 async function stubServer(ctx) {
   await ctx.route("**/functions/v1/match-playlist", (route) => {
@@ -64,6 +66,8 @@ async function stubServer(ctx) {
     const code = code10();
     const playlist = SAMPLE.spotify_playlist_id || "65q3ybp851nrVfF2WzOZez";
     links.set(code, {
+      owner_token: who(route), title: String(b.title || "").trim() || d.name, created_at: new Date().toISOString(), deleted: false,
+      apple_url: "https://music.apple.com/us/playlist/x/pl.u-stub", matched_count: tracks.filter((t) => t.spotify).length,
       code, name: String(b.title || "").trim() || d.name, apple_name: d.name, owner: d.owner, artwork_url: d.artwork, spotify_playlist_id: playlist, sender: "test_sender",
       tracks: tracks.map((t, i) => ({ position: i, source_title: t.title, source_artist: t.artist, tier: t.tier,
         spotify_track_id: t.spotify ? t.spotify.id : null, spotify_title: t.spotify ? t.spotify.title : null, spotify_artists: t.spotify ? t.spotify.artists : null,
@@ -78,7 +82,37 @@ async function stubServer(ctx) {
     const done = Math.min(s.total, Math.floor((Date.now() - s.at) / MATCH_MS * s.total));
     return json(route, 200, { done, total: s.total, status: "running" });
   });
-  await ctx.route("**/rest/v1/rpc/get_link", (route) => json(route, 200, links.get(bodyOf(route).p_code) || null));
+  // get_link: anyone. A deleted link answers { removed: true }, as the real function does.
+  await ctx.route("**/rest/v1/rpc/get_link", (route) => {
+    const l = links.get(bodyOf(route).p_code);
+    if (!l) return json(route, 200, null);
+    if (l.deleted) return json(route, 200, { removed: true });
+    const { owner_token, deleted, created_at, title, apple_url, matched_count, ...pub } = l;
+    return json(route, 200, { ...pub, name: title });
+  });
+  // my_links / rename_link / delete_link: only the caller's own links (ADR 0031).
+  const mine = (route) => [...links.values()].filter((l) => l.owner_token === who(route) && !l.deleted);
+  await ctx.route("**/rest/v1/rpc/my_links", (route) => {
+    if (!authed(route)) return json(route, 401, { message: "permission denied for function my_links" });
+    return json(route, 200, mine(route).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map((l) => ({
+      code: l.code, title: l.title, apple_url: l.apple_url, apple_name: l.apple_name, owner: l.owner, artwork_url: l.artwork_url,
+      spotify_playlist_id: l.spotify_playlist_id, track_count: l.tracks.length, matched_count: l.matched_count,
+      created_at: l.created_at, updated_at: l.updated_at || l.created_at })));
+  });
+  await ctx.route("**/rest/v1/rpc/rename_link", (route) => {
+    const b = bodyOf(route); calls.push({ fn: "rename", body: b });
+    const l = mine(route).find((x) => x.code === b.p_code);
+    if (!l) return json(route, 200, false);
+    l.title = String(b.p_title).trim(); l.updated_at = new Date().toISOString();
+    return json(route, 200, true);
+  });
+  await ctx.route("**/rest/v1/rpc/delete_link", (route) => {
+    const b = bodyOf(route); calls.push({ fn: "delete", body: b });
+    const l = mine(route).find((x) => x.code === b.p_code);
+    if (!l) return json(route, 200, false);
+    l.deleted = true;
+    return json(route, 200, true);
+  });
   return ctx;
 }
 
@@ -92,4 +126,17 @@ async function finishBuild(page) {
     document.querySelector("#create-result .notice.error"));
 }
 
-module.exports = { stubServer, finishBuild, setReport, calls, links, SONGS };
+// After Save or Delete on a Made by me row: wait until the change is done (the row is back to
+// normal) or the page says why it isn't (a field error or a notice). The change is a server
+// call now (ADR 0031), so the page isn't updated the instant the button is clicked.
+async function settled(page) {
+  await page.waitForFunction(() => {
+    const box = document.getElementById("my-links");
+    if (!box) return true;
+    const open = box.querySelector("[data-rename-form], [data-confirm-delete]");
+    const said = [...box.querySelectorAll(".field-error, .notice")].some((e) => e.textContent.trim());
+    return !open || said;
+  });
+}
+
+module.exports = { stubServer, finishBuild, settled, setReport, calls, links, SONGS };

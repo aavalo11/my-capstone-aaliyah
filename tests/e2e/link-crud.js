@@ -2,7 +2,7 @@
 // or this file alone against a running server: node tests/e2e/link-crud.js http://127.0.0.1:8000
 const { chromium } = require("playwright");
 const { signedIn } = require("./signed-in");
-const { finishBuild } = require("./server-stub");
+const { finishBuild, settled } = require("./server-stub");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const results = [];
 const check = (id, ok, detail) => { results.push([id, ok]); console.log((ok ? "PASS " : "FAIL ") + id + " :: " + detail); };
@@ -91,6 +91,7 @@ const URL2 = "https://music.apple.com/us/playlist/study-no-words/pl.u-0zZ1";
   await page.click(`.link-row[data-code="${code}"] [data-rename]`);
   await page.fill(`#rename-${code}`, "late train home (fixed)");
   await page.click(`.link-row[data-code="${code}"] button[type=submit]`);
+  await settled(page);
   const l4 = await myLinks(page);
   const f4 = await friend(page, code);
   const r4 = (await store(page)).find((r) => r.code === code);
@@ -103,6 +104,7 @@ const URL2 = "https://music.apple.com/us/playlist/study-no-words/pl.u-0zZ1";
   await page.click(`.link-row[data-code="${code}"] [data-rename]`);
   await page.fill(`#rename-${code}`, "   ");
   await page.click(`.link-row[data-code="${code}"] button[type=submit]`);
+  await settled(page);
   const e4 = await page.textContent(`.link-row[data-code="${code}"] .field-error`).catch(() => "");
   const r4f = (await store(page)).find((r) => r.code === code);
   check("C4f", e4 === "Give the playlist a name." && r4f.title === "late train home (fixed)",
@@ -120,6 +122,7 @@ const URL2 = "https://music.apple.com/us/playlist/study-no-words/pl.u-0zZ1";
   // C5: delete
   await page.click(`.link-row[data-code="${code}"] [data-delete]`);
   await page.click(`.link-row[data-code="${code}"] [data-confirm-delete]`);
+  await settled(page);
   const l5 = await myLinks(page);
   const f5 = await friend(page, code);
   const f5other = await friend(page, code2);

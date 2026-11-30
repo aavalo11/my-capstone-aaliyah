@@ -2,7 +2,7 @@
 // or this file alone against a running server: node tests/e2e/link-crud-fixes.js http://127.0.0.1:8000
 const { chromium } = require("playwright");
 const { signedIn } = require("./signed-in");
-const { finishBuild } = require("./server-stub");
+const { finishBuild, settled } = require("./server-stub");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const URL1 = "https://music.apple.com/us/playlist/late-train-home/pl.u-8aAVZ";
 const results = [];
@@ -92,6 +92,7 @@ const built = (page) => finishBuild(page);
   await p.click(`${row(code)} [data-rename]`);
   await p.fill(`#rename-${code}`, "renamed while watching");
   await p.click(`${row(code)} button[type=submit]`);
+  await settled(p);
   await friendTab.waitForTimeout(300);
   check("F-U5", txt(await friendTab.textContent("#view")).includes("renamed while watching"),
     `friend tab shows "${txt(await friendTab.textContent("h1"))}" without reloading`);
@@ -100,11 +101,13 @@ const built = (page) => finishBuild(page);
   await home(p);
   await p.click(`${row(code)} [data-rename]`);
   await p.click(`${row(code)} button[type=submit]`);
+  await settled(p);
   const r2 = (await store(p)).find((r) => r.code === code);
   const before2 = r2.updated_at;
   await home(p);
   await p.click(`${row(code)} [data-rename]`);
   await p.click(`${row(code)} button[type=submit]`);
+  await settled(p);
   const r2b = (await store(p)).find((r) => r.code === code);
   check("F-U2", r2b.updated_at === before2, `updated_at unchanged=${r2b.updated_at === before2}`);
 
@@ -134,7 +137,9 @@ const built = (page) => finishBuild(page);
   await home(tab2);
   await tab2.click(`${row(u)} [data-delete]`);
   await tab2.click(`${row(u)} [data-confirm-delete]`);
+  await settled(tab2);
   await p.click(`${row(u)} button[type=submit]`);
+  await settled(p);
   const u1 = txt(await p.textContent("#my-links"));
   check("F-U1", u1.startsWith("That link was already deleted, maybe in another tab."), `tab A shows "${u1.slice(0, 75)}…"`);
 
@@ -145,7 +150,9 @@ const built = (page) => finishBuild(page);
   await home(tab2);
   await tab2.click(`${row(d)} [data-delete]`);
   await tab2.click(`${row(d)} [data-confirm-delete]`);
+  await settled(tab2);
   await p.click(`${row(d)} [data-confirm-delete]`);
+  await settled(p);
   const d3 = txt(await p.textContent("#my-links"));
   check("F-D3", d3.startsWith("That link was already deleted"), `second tab shows "${d3.slice(0, 60)}…"`);
 

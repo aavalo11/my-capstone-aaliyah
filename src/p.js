@@ -18,7 +18,11 @@
     if (DEMO === "error") return Promise.reject(new Error("demo"));
     // A link made in this browser (ADR 0010), with the songs from its recorded build (ADR 0015).
     var mine;
-    try { mine = window.CrossfadeLinks.get(code); } catch (e) { return Promise.reject(e); }
+    try { mine = window.CrossfadeLinks.get(code); } catch (e) { mine = null; }
+    // A link saved online always comes from the database, so a rename or delete made anywhere
+    // shows here (ADR 0031). This browser's copy is only for links from before that.
+    var own = !!mine; // made in this browser: yours, so it stays under Made by me, not Sent to me
+    if (mine && mine.server) mine = null;
     if (mine) {
       if (mine.deleted_at) return Promise.resolve({ removed: true });
       var r = mine.report || { tracks: [] };
@@ -30,7 +34,7 @@
         if (!d) return null;
         if (d.removed) return { removed: true };
         if (DEMO === "empty") d.tracks = [];
-        return { name: d.name, appleName: d.apple_name || null, owner: d.owner || null, artwork: d.artwork_url || null, sender: d.sender || null,
+        return { own: own, name: d.name, appleName: d.apple_name || null, owner: d.owner || null, artwork: d.artwork_url || null, sender: d.sender || null,
           spotify_playlist_id: d.spotify_playlist_id, tracks: window.CrossfadeReport.fromRows(d.tracks, d.sender) };
       });
     }
@@ -72,7 +76,7 @@
       var R = window.CrossfadeReport;
       // Remember a friend's link for Playlists → Sent to me (ADR 0018). Your own links stay
       // under Made by me. If this browser won't save, the page still shows the playlist.
-      if (!link.local && !DEMO) {
+      if (!link.local && !link.own && !DEMO) {
         try { window.CrossfadeReceived.add({ code: CODE, title: link.name, track_count: link.tracks.length, matched: R.matched(link.tracks), sample: !!link.sample,
           artwork: link.artwork || null, owner: link.owner || null, apple_name: link.appleName || null }); }
         catch (e) { /* nothing to show: the playlist is what the friend came for */ }

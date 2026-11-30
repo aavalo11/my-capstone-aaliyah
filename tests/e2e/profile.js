@@ -61,7 +61,9 @@ const json = (r, status, body) => r.fulfill({ status, contentType: "application/
   await p.click("#profile-form button[type=submit]"); await p.waitForSelector("#account-profile");
   const post = sent.filter((s) => s.method === "POST").pop();
   const link = await p.textContent("#profile-url");
-  check("R2", post.body.id === USER.id && post.auth === "Bearer test-token" && txt(await p.textContent("#account-username")) === "@Test_Sender" &&
+  // The save must carry this browser's own session token (signed-in.js gives each browser one).
+  const token = await p.evaluate(() => JSON.parse(localStorage.getItem("crossfade-session-v1")).access_token);
+  check("R2", post.body.id === USER.id && post.auth === "Bearer " + token && /^test-token-\d+$/.test(token) && txt(await p.textContent("#account-username")) === "@Test_Sender" &&
     link === BASE + "/u.html?name=Test_Sender" && !(await p.$("#profile-form")),
     `id=${post.body.id}, auth="${post.auth}", link=${link}`);
 
