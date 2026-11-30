@@ -1,6 +1,6 @@
 # Lab 3 Backlog — Crossfade
 
-**Status:** draft, provisional pending W02/W03
+**Status:** draft. Research closed at two interviews (W01, W02; ADR 0033): the evidence for S7 is split.
 **Last updated:** 2026-11-19. S7 AC 4 allows a labelled near-version link (ADR 0026); S19
 (sender edits a sent playlist) and S20 (playlist page with cover and owner, ADR 0025) added to
 the holding pen. Before that, 2026-11-05: S16 (search Spotify to build a playlist) added to the holding
@@ -35,7 +35,7 @@ finding, and the rest of this document is organized around fixing it.
 | **SELF-01** | Own observed behaviour — receiving a playlist screenshot | not yet created | **Not logged.** Claimed in `01-concept-brief.md` but never recorded as an observation. |
 | **CB-01** | Own logged unknown — catalog match quality | `docs/01-concept-brief.md` line 19 | Written 2026-09-17 |
 | **W02** | Interview 2: Spotify user, Television, Radio and Film major | `docs/research/interview-02.md` | Conducted 2026-10-10, in person; logged 2026-11-29. Interviewer's rough notes, **not confirmed verbatim**; own questions, wording not recorded. |
-| **W03** | Second person, same problem | `docs/research/interview-03.md` | **Not run** (template ready) |
+| ~~W03~~ | ~~Second person, same problem~~ | — | **Dropped 2026-11-29** (ADR 0033). |
 
 ### Evidence hygiene — fix before this is presented
 
@@ -255,7 +255,8 @@ new playlist"; Q1: "it can sometimes be annoying when my friend wants to send me
 that I like but we dont have a compatable listening platform." Both describe a habit, not one
 specific time, and are the interviewer's notes rather than verbatim speech. **W01 points the
 other way** ("doesn't mind not being able to work with other music services"). W02's "it would
-be convenient" line is a hypothetical and isn't counted. W03 is the tiebreak.
+be convenient" line is a hypothetical and isn't counted. With no W03 (ADR 0033), the evidence
+is split one each way, and the reflection says so.
 Match-quality risk is logged as CB-01.
 
 ---
@@ -619,7 +620,8 @@ collaboration, downloads, DJ export, buy links, remembered corrections.
 2. **Log SELF-01.** It is legitimate evidence only if it actually happened. Record:
    date, what was received, what you did, how many tracks you typed before stopping,
    what you lost by giving up.
-3. **Run W03** (W02 done: run 2026-10-10, logged 2026-11-29, supports S7 moderately) with people who have had a playlist stranded on the wrong
+3. ~~**Run W03**~~ **Closed** (ADR 0033): W02 ran 2026-10-10 (logged 2026-11-29) and supports S7
+   moderately; W03 was dropped. Kept for reference: the brief was to talk to people who have had a playlist stranded on the wrong
    service. They do not have to want the product. Open with the job, never the app:
    - Tell me about the last time someone sent you music you couldn't just play. What did
      you do next?

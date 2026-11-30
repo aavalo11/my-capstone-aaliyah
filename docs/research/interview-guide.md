@@ -1,4 +1,8 @@
-# Interview guide — W02 and W03
+# Interview guide
+
+> **2026-11-29: W03 was dropped (ADR 0033); research closed at W01 and W02.** This guide stays as
+> the method for any interview run later. W02 had already happened (2026-10-10, with the
+> interviewer's own questions) before it was written.
 
 **What this is for.** W01 (`interview-01.md`) is the only interview so far, and it **declined
 the cross-service premise**: "nice", but "doesn't mind not being able to work with other music
@@ -99,8 +103,7 @@ summarize while they talk. The tag after each question is the story it's evidenc
 
 ## 4. Right after (within the day)
 
-Fill in `interview-02.md` (or `interview-03.md`). The template's already there, in W01's
-shape:
+Write it up in a new `interview-NN.md` in W01's and W02's shape:
 
 1. **Raw notes, verbatim.** Paste them exactly as taken. Never clean this block up later;
    anything not traceable to it isn't evidence (that's how S3 lost its evidence, ADR 0004).
@@ -130,6 +133,5 @@ Either way, update `docs/backlog.md` §2 (the evidence ledger): W02 and W03 from
 
 Their feedback (they could search songs, then wanted to edit the playlist after sending it)
 is a **field note, not an interview**: they'd seen the app, so it can't speak to the job.
-Write it down in their words, with the date, as a short section at the end of
-`interview-03.md` or a separate `field-note-01.md`. It can support S19's *wording*, but
+Write it down in their words, with the date, in a separate `field-note-01.md`. It can support S19's *wording*, but
 not S7's premise.

@@ -73,8 +73,8 @@ Each phase links to what it produced. Dates are from the commit history.
 | # | Phase | When | What came out of it | State |
 |---|---|---|---|---|
 | 1 | **Concept** | Sep 9–17 | `docs/01-concept-brief.md`, repointed once to cross-service sharing | Done |
-| 2 | **Research** | Sep 10 → | W01 (`docs/research/interview-01.md`). It **declined** the cross-service premise. W02 and W03 haven't run | **Open: the biggest risk** |
-| 3 | **Backlog** | Sep 17 | `docs/backlog.md`: stories, MoSCoW, MVP slice; ADRs 0002–0005 | Done, provisional on W02/W03 |
+| 2 | **Research** | Sep 10 → | W01 (`interview-01.md`) **declined** the cross-service premise; W02 (`interview-02.md`, Oct 10) **supports** it moderately. Closed at two, W03 dropped (ADR 0033) | Closed: **evidence split**, the biggest risk |
+| 3 | **Backlog** | Sep 17 | `docs/backlog.md`: stories, MoSCoW, MVP slice; ADRs 0002–0005 | Done; evidence for S7 split (ADR 0033) |
 | 4 | **Requirements** | Sep 27 | `docs/02-prd.md` (CP-M2); ADR 0006, nobody logs in | Done, revised as the build goes |
 | 5 | **Prototypes** | Oct 1–16 | Three clickable prototypes in `docs/design/` | Done |
 | 6 | **Architecture and stack** | Oct 8–16 | `docs/03-architecture.md` (CP-M3); Supabase + plain HTML (ADR 0007), Netlify (ADR 0008) | Done |

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Crossfade** (IST300 solo capstone): paste a shared Apple Music playlist link, get one link a friend opens as a playable Spotify playlist. The name is a metaphor. The app can't control crossfade.
 - **Sender:** on Apple Music, on her phone, mid-chat. It has to take about 5 s or she sends a screenshot. **Recipient:** on Spotify, never logs in, nothing is written to their library.
-- These are assumptions. **W01 declined the cross-service premise, and W02/W03 haven't run.** Say so when evidence contradicts the idea.
+- These are assumptions. **W01 declined the cross-service premise; W02 supports it moderately. Research closed at two (ADR 0033), so the evidence is split.** Say so when evidence contradicts the idea.
 
 ## Run and check
 - `python3 -m http.server 8000 --bind 127.0.0.1 --directory src` → http://localhost:8000. No build, no npm.

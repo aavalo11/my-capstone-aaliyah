@@ -10,7 +10,7 @@
 | **Knew Crossfade?** | No. The participant hadn't heard of Crossfade when answering. |
 | **Questions asked** | The interviewer's own rough questions. Their exact wording wasn't recorded. `interview-guide.md` was written later (2026-11-29), so none of its questions were asked as written. |
 | **Interviewer** | A. Avalo |
-| **Round** | 2 of 3 planned (W03 outstanding) |
+| **Round** | 2 of 2 (W03 dropped 2026-11-29, ADR 0033) |
 
 **Why this participant fits.** They use Spotify, so they're on the receiving end of the job
 Crossfade targets: a friend on Apple Music sends a playlist they can't just play.
@@ -63,7 +63,8 @@ show which part of the job each answer speaks to.
 
 **Compared with W01.** W01 declined the premise ("doesn't mind not being able to work with
 other music services"). W02 is the first participant to say the cross-service gap bothers
-them and costs them something (claims 1–2). One interview each way: W03 decides.
+them and costs them something (claims 1–2). One interview each way, and no W03 (ADR 0033), so
+the evidence for S7 stays split.
 
 ## 4. Do not cite
 

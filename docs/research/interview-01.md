@@ -9,7 +9,7 @@
 | **Participant** | Undergrad; Spotify user via family plan; DJs at KTP events |
 | **Naming** | Not named. "DJ Charles" in the raw notes is an in-joke from the conversation, **not the participant's name.** Cite as W01. |
 | **Interviewer** | A. Avalo |
-| **Round** | 1 of 3 planned (W02, W03 outstanding) |
+| **Round** | 1 of 3 planned (W02, W03 outstanding). *2026-11-29: research closed at two; W03 dropped (ADR 0033).* |
 
 Cited by `docs/backlog.md` in stories S1–S6, S10, S11.
 
