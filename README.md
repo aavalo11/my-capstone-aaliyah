@@ -6,15 +6,15 @@ itself as a real, playable playlist in whatever service your friend already uses
 The thing it replaces is a screenshot of a tracklist that the other person has to retype
 song by song. Most of the time, they don't — so the playlist never actually gets shared.
 
-**Status (2026-11-19):** 🚧 Building the bridge. The front end is live on Cloudflare Pages,
-and `create-link` (Apple link in, Spotify playlist and report out) runs end to end against
-the **real** Spotify from the terminal (`scripts/create-link-dry-run.ts --real-spotify`).
-`create-link` isn't deployed yet: the database migration comes next. Solo capstone for IST300, Syracuse University, Fall 2026. See *Phases* below.
+**Status (2026-12-01):** Live end to end. The front end is on Cloudflare Pages, and the
+server (four Supabase Edge Functions: match, search, publish, edit) is deployed against the
+**real** Spotify and database. Phase 11 (benchmark and demo) is next. Solo capstone for
+IST300, Syracuse University, Fall 2026. See *Phases* below.
 
 **Live URL:** https://crossfade-e0a.pages.dev. Every push to `main` deploys it
 (Cloudflare Pages, ADR 0027). The old Netlify site, https://crossfademusic.netlify.app, is
-frozen on the 2026-11-16 version: Netlify paused its deploys. Links made on the site are
-still saved in that browser only (ADR 0010), so a friend can't open them yet. `/p/sample` works for anyone.
+frozen on the 2026-11-16 version: Netlify paused its deploys, so
+it's missing everything since, including the real server; use the Cloudflare one. `/p/sample` works for anyone.
 
 ## Run it
 
@@ -72,6 +72,9 @@ node --test tests/unit/*.test.js                               # no install
 cd tests && npm install && npx playwright install chromium && cd ..   # first time only (downloads ~150 MB)
 node tests/e2e/run.js
 ```
+
+Heads-up: `npx playwright install chromium` can delete **older** Playwright browsers cached
+on your machine by other projects; those projects re-download theirs next time they run.
 
 What each test covers, and what isn't tested and why: `docs/test-plan.md`.
 
@@ -151,8 +154,9 @@ docs/research/             interview notes, verbatim + reading
 docs/design/               UI notes, prototypes, wireframes/ for sketch photos
 docs/decisions/            one file per call that could have gone otherwise
 docs/features/             one card per built feature: checks, evidence, what I corrected
-supabase/schema.sql        database setup, run once in the dashboard
-supabase/functions/        create-link: Apple reader, R2 matching, the build (not deployed yet)
+supabase/schema.sql        first database setup (profiles); maintainer only
+supabase/migrations/       links, songs and builds tables + database functions (ADR 0029)
+supabase/functions/        the four deployed Edge Functions; shared code in create-link/
 scripts/                   terminal tools: one Spotify search, the create-link dry run
 src/                       the app: plain HTML/CSS/JS (started 2026-10-08)
 tests/                     unit tests + Playwright browser checks (started 2026-10-26)
@@ -161,8 +165,12 @@ tests/                     unit tests + Playwright browser checks (started 2026-
 
 ## Running this project
 
-**Stack:** Supabase (hosted database, and later Edge Functions and Auth) plus plain
-HTML, CSS and JavaScript. No framework, no build step, no `npm install`. Why:
+> **Running it yourself? Use *Run it* at the top; that's all you need.** This section is the
+> maintainer's setup notes. You don't need your own Supabase project: the app already points
+> at Crossfade's, and its public key is in `src/config.js`.
+
+**Stack:** Supabase (hosted database, Edge Functions and Auth) plus plain HTML, CSS and
+JavaScript. No framework, no build step, no `npm install` for the app. Why:
 `docs/decisions/0007-supabase-and-plain-html.md`.
 
 ### What has to exist on the machine
@@ -171,10 +179,10 @@ HTML, CSS and JavaScript. No framework, no build step, no `npm install`. Why:
 |---|---|---|
 | Python 3 | Only to serve `src/` at a local address. It comes with macOS. | `python3 --version` |
 | A browser | To open the app | — |
-| A Supabase project | The database. It's hosted, so nothing gets installed for it. | supabase.com dashboard → `crossfade` |
+| A Supabase project | **Maintainer only.** The database and server. It's hosted, so nothing gets installed for it. | supabase.com dashboard → `crossfade` |
 
-Nothing is installed system-wide. The Supabase CLI and Docker aren't needed yet; they
-arrive in Week 9 with Edge Functions.
+Nothing is installed system-wide. Deploying the Edge Functions uses the Supabase CLI
+through `npx` (`supabase/config.toml`); Docker isn't needed.
 
 ### Start it
 
@@ -189,7 +197,10 @@ Open **http://localhost:8000**. Stop the server with `Ctrl+C`.
 **Pass signal:** Home shows *Nothing added yet* and *Top songs*, and signing in reaches
 *Account* (ADR 0021: Home shows only your own links).
 
-### Connect Supabase (once per project)
+### Connect Supabase (maintainer only, once per project)
+
+Skip this unless you're setting up your own copy of the server. A classmate running the
+app doesn't need it.
 
 1. Copy the SQL inside the file (`pbcopy < supabase/schema.sql`), paste it into
    Supabase → **SQL Editor**, and run it. Paste the SQL itself, not the file name.
@@ -209,7 +220,7 @@ Open **http://localhost:8000**. Stop the server with `Ctrl+C`.
 | `syntax error at or near "supabase"` in the SQL Editor | I pasted the file name. Paste the SQL *inside* `supabase/schema.sql`. |
 | `Could not find the table 'public.links'` | The SQL never ran. Run it again, or run `notify pgrst, 'reload schema';`. |
 | Account says *Couldn't load your profile* after a break | Free Supabase projects pause after about a week of no use. Dashboard → **Restore project**, wait a few minutes. |
-| `Address already in use` when starting the server | An old server is still running. Close that terminal, or use port `8001`. |
+| `Address already in use` when starting the server | An old server is still running on 8000. Close that terminal, or find it with `lsof -i :8000`. Don't switch ports: sign-in and Create only work on 8000. |
 
 ### What changed from the first draft
 
@@ -236,21 +247,19 @@ node tests/e2e/run.js              # browser checks; first run needs Playwright,
 
 **Pass signal:** `# fail 0` for the unit tests, then `All browser checks passed`.
 
-### What's real and what isn't (updated 2026-11-05)
+### What's real and what isn't (updated 2026-12-01)
 
 | Screen | State |
 |---|---|
-| Home → Recently added, Your numbers | Real, but local: only the signed-in account's own links. Someone new, or signed out, sees *Nothing added yet* (ADR 0021) |
-| Home → New this week, Top songs, Top albums | Real: Apple's free public US chart (no key). New this week is the top 100's songs from the last 14 days. Tapping a song or album opens Spotify's own search (ADR 0022) |
-| Create → Paste a link | Sign-in, link and name are checked here. A recorded build plays first, with real Apple tracks and **fake** Spotify matches (ADR 0015). The link and its songs are saved **in this browser only** (ADR 0010) |
-| `create-link` (server) | Built and unit-tested with a **fake** Spotify and database. Not deployed; never run against real Spotify |
-| Playlists → Made by me | Real, but local: rename and delete the links made on Create. Tap a name to see its songs; each matched song opens in Spotify's search |
+| Home → Recently added, Your numbers | Real: only the signed-in account's own links. Someone new, or signed out, sees *Nothing added yet* (ADR 0021) |
+| Home → New this week, Top songs, Top albums | Real: Apple's free public US chart (no key). Tapping a song or album opens Spotify's own search (ADR 0022) |
+| Create → Paste a link | Real: matches on the server against real Spotify, shows *Matching X of N…*, lets you remove songs or search Spotify to add some, then makes a real Spotify playlist on Crossfade's account (ADR 0029). 10 links a day per account, checked on the server |
+| Playlists → Made by me | Real, in the database: rename, delete, and **Edit songs** after the link is sent (ADR 0031, ADR 0032). Delete doesn't remove the Spotify playlist yet |
 | Playlists → Sent to me | Real, but local: friends' links this browser has opened, newest first (ADR 0018, backlog S17, holding pen) |
-| Friend page `p.html?code=…` | Shows a link made in this browser with its songs, or *removed* after a delete. `code=sample` is a sample playlist (ADR 0009). **Play in Spotify** appears once a link has a real Spotify playlist |
-| Create → Search songs | Hidden. Would search Spotify through the server; holding pen, no evidence yet (backlog S16) |
-| Friends | Empty for everyone: *No friends yet*. The sample friends were removed (ADR 0022, backlog S13 holding pen) |
-| Profile icon → Account | Real: sign in with Google through Supabase Auth, see your name, email and photo, sign out (ADR 0019, S14). Create needs sign-in, and allows 10 links a day, counted in this browser until `create-link` deploys |
-| Account → profile, `/u/<username>` | Real: pick a username, edit your display name and bio, share a profile link anyone can open (ADR 0020, S18, holding pen). Stored in Supabase's `profiles` table. Your playlists aren't on it yet |
+| Friend page `/p/<code>` | Real: anyone opens it with no sign-in and sees the songs and **Play in Spotify**, or *removed* after a delete. `/p/sample` is a sample playlist (ADR 0009) |
+| Friends | Empty for everyone: *No friends yet* (ADR 0022, backlog S13 holding pen) |
+| Profile icon → Account | Real: sign in with Google through Supabase Auth, see your name, email and photo, sign out (ADR 0019, S14) |
+| Account → profile, `/u/<username>` | Real: pick a username, edit your display name and bio, share a profile link anyone can open (ADR 0020, S18, holding pen). Your playlists aren't on it yet |
 | Home → Listening history, Fix a match, How matching works | Hidden. Not built (S12, S9), and matching isn't explained on screen (ADR 0016) |
 
 ## A note on the research
