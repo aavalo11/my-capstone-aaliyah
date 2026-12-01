@@ -27,10 +27,12 @@ const args = process.argv.slice(2);
 const useFixture = args.includes("--fixture");
 const asJson = args.includes("--json");
 const realSpotify = args.includes("--real-spotify");
+// .env.example ships "YOUR_KEY_HERE" as each value; that counts as not set (D12).
+const secret = (name: string) => { const v = process.env[name]; return v && v !== "YOUR_KEY_HERE" ? v : undefined; };
 const env = {
-  clientId: process.env.SPOTIFY_CLIENT_ID ?? "",
-  clientSecret: process.env.SPOTIFY_CLIENT_SECRET ?? "",
-  refreshToken: process.env.SPOTIFY_REFRESH_TOKEN ?? "",
+  clientId: secret("SPOTIFY_CLIENT_ID") ?? "",
+  clientSecret: secret("SPOTIFY_CLIENT_SECRET") ?? "",
+  refreshToken: secret("SPOTIFY_REFRESH_TOKEN") ?? "",
 };
 if (realSpotify && (!env.clientId || !env.clientSecret || !env.refreshToken)) {
   console.error("--real-spotify needs SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET and SPOTIFY_REFRESH_TOKEN in .env. Run with --env-file=.env.");

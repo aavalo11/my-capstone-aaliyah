@@ -18,8 +18,14 @@ still saved in that browser only (ADR 0010), so a friend can't open them yet. `/
 
 ## Run it
 
-**You need:** Python 3 (macOS ships with one, so 3.9 or newer is fine) and Node 24 for the
-tests. You don't need npm to run the app.
+**You need:**
+- **Python 3.9 or newer** to run the app (macOS ships with one). Check: `python3 --version`.
+- **Node 24** for the tests. They run the server's TypeScript files directly, with no build
+  step, and they're tested on Node 24; older versions may refuse the `.ts` files.
+  Check: `node --version` should print `v24.…`. Node comes with npm, which the browser tests need.
+- **An internet connection.** Creating a link calls Crossfade's Supabase server.
+
+You don't need npm, a build step or any keys to run the app itself.
 
 ```bash
 git clone https://github.com/aavalo11/my-capstone-aaliyah.git
@@ -29,6 +35,11 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory src
 ```
 
 Open http://localhost:8000. Stop it with `Ctrl+C`.
+
+**Use port 8000, exactly as above.** Google sign-in only returns to `http://localhost:8000` or
+`http://127.0.0.1:8000` (set in Supabase), and Crossfade's server only accepts requests from
+those two addresses. On another port the pages load, but **Sign in** and **Create** fail. If
+8000 is busy, stop whatever is using it (`lsof -i :8000` shows it) rather than changing the port.
 
 **Pass signal:** Home shows *Nothing added yet* and the *Top songs* chart. Then tap the
 profile icon (top left) → **Sign in with Google**, and you land on *Account*, which reads
@@ -58,7 +69,7 @@ sign in with Google (ADR 0019); friends opening a link never sign in.
 
 ```bash
 node --test tests/unit/*.test.js                               # no install
-cd tests && npm install && npx playwright install chromium && cd ..   # first time only
+cd tests && npm install && npx playwright install chromium && cd ..   # first time only (downloads ~150 MB)
 node tests/e2e/run.js
 ```
 

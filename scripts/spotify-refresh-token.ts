@@ -21,8 +21,10 @@ const TIMEOUT_MS = 5 * 60_000;
 // which removes a failed or expired playlist from the account (spotify.ts removePlaylist).
 const SCOPES = ["playlist-modify-public", "playlist-modify-private", "user-library-modify"];
 
-const clientId = process.env.SPOTIFY_CLIENT_ID;
-const clientSecret = process.env.SPOTIFY_CLIENT_SECRET;
+// .env.example ships "YOUR_KEY_HERE" as each value; that counts as not set (D12).
+const secret = (name: string) => { const v = process.env[name]; return v && v !== "YOUR_KEY_HERE" ? v : undefined; };
+const clientId = secret("SPOTIFY_CLIENT_ID");
+const clientSecret = secret("SPOTIFY_CLIENT_SECRET");
 if (!clientId || !clientSecret) {
   console.error("SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET aren't set. Fill them in .env and run with --env-file=.env.");
   process.exit(1);

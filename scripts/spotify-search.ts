@@ -17,8 +17,10 @@ const [title, artist] = args.filter((a) => !a.startsWith("--"));
 const breakIt = args.find((a) => a.startsWith("--break="))?.slice("--break=".length);
 const full = args.includes("--full");
 
-const clientId = process.env.SPOTIFY_CLIENT_ID;
-const clientSecret = process.env.SPOTIFY_CLIENT_SECRET;
+// .env.example ships "YOUR_KEY_HERE" as each value; that counts as not set (D12).
+const secret = (name: string) => { const v = process.env[name]; return v && v !== "YOUR_KEY_HERE" ? v : undefined; };
+const clientId = secret("SPOTIFY_CLIENT_ID");
+const clientSecret = secret("SPOTIFY_CLIENT_SECRET");
 if (!clientId || !clientSecret) {
   console.error("SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET aren't set. Fill them in .env and run with --env-file=.env.");
   process.exit(1);
