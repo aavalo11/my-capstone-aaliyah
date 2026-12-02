@@ -279,8 +279,8 @@ a.pill { text-decoration: none; flex: none; }
 /* Your links: rename and delete happen inline in the row (ADR 0010). */
 .link-row { flex-wrap: wrap; }
 .link-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.link-row button.pill { cursor: pointer; border: 0; font-family: inherit; }
-.link-row button.pill:disabled { opacity: .45; cursor: not-allowed; }
+.link-row button.pill, .person-row button.pill { cursor: pointer; border: 0; font-family: inherit; }
+.link-row button.pill:disabled, .person-row button.pill:disabled { opacity: .45; cursor: not-allowed; }
 .btn.danger { background: var(--danger); }
 
 /* A song or link title that opens something: looks like a title, not a link. */
@@ -360,7 +360,7 @@ a.near:hover, a.near:focus-visible { text-decoration: underline; }
 }
 
 /* ADR 0032: Edit songs on a link already sent. */
-.edit-songs-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.edit-songs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 12px; }
 
 /* ADR 0035: the welcome screen, once, before sign-in. The logo's circles slide together, then
    the words and buttons rise in. Reduced motion: it just appears. */
@@ -392,3 +392,13 @@ a.near:hover, a.near:focus-visible { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   .welcome, .welcome * { animation: none !important; }
 }
+
+/* ADR 0036: Friends, and Send to a friend on a link's page. */
+.person-avatar { width: 44px; height: 44px; font-size: 1.1rem; flex: none; }
+.person-row .link-actions { margin-top: 0; align-items: center; }
+.people-search label { display: block; font-weight: 700; margin-bottom: 6px; }
+.people-search .search-row { margin-bottom: 8px; }
+#people-results:not(:empty) { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 4px; }
+.send-panel { margin-top: 12px; }
+.send-pick { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 0; cursor: pointer; }
+.send-pick input { width: 20px; height: 20px; flex: none; }

@@ -129,8 +129,75 @@ async function stubServer(ctx) {
     l.deleted = true;
     return json(route, 200, true);
   });
+  // Friends (ADR 0036), mirroring supabase/migrations/20261202_friends.sql: people are session
+  // tokens with a username in PEOPLE; a check gives an account one with setPerson(token, username).
+  const me = (route) => PEOPLE.get(who(route));
+  const tokenOf = (username) => [...PEOPLE.entries()].find(([, p]) => p.username.toLowerCase() === String(username || "").trim().toLowerCase());
+  const pair = (a, b) => FRIENDSHIPS.find((f) => (f.from === a && f.to === b) || (f.from === b && f.to === a));
+  const relation = (a, b) => { const f = pair(a, b); return !f ? "none" : f.status === "accepted" ? "friend" : f.from === a ? "requested" : "incoming"; };
+  const card = (t) => { const p = PEOPLE.get(t); return { username: p.username, display_name: p.display_name || "", avatar_url: "" }; };
+  const reason = (route, status, message) => json(route, status, { message });
+  const friendFn = (name, fn) => ctx.route("**/rest/v1/rpc/" + name, (route) => {
+    const b = bodyOf(route); calls.push({ fn: name, body: b });
+    if (!authed(route)) return reason(route, 401, "permission denied for function " + name);
+    return fn(route, b, who(route));
+  });
+  await friendFn("search_people", (route, b, t) => {
+    const q = String(b.p_q || "").trim().toLowerCase();
+    if (q.length < 2) return json(route, 200, []);
+    return json(route, 200, [...PEOPLE.keys()].filter((x) => x !== t && (PEOPLE.get(x).username.toLowerCase().includes(q) ||
+      (PEOPLE.get(x).display_name || "").toLowerCase().includes(q))).slice(0, 10).map((x) => ({ ...card(x), relation: relation(t, x) })));
+  });
+  await friendFn("my_friends", (route, b, t) => json(route, 200, {
+    me: me(route) ? card(t) : null,
+    friends: FRIENDSHIPS.filter((f) => f.status === "accepted" && (f.from === t || f.to === t)).map((f) => card(f.from === t ? f.to : f.from)),
+    incoming: FRIENDSHIPS.filter((f) => f.status === "pending" && f.to === t).map((f) => card(f.from)),
+    outgoing: FRIENDSHIPS.filter((f) => f.status === "pending" && f.from === t).map((f) => card(f.to)),
+  }));
+  await friendFn("add_friend", (route, b, t) => {
+    if (!me(route)) return reason(route, 400, "no-username");
+    const them = tokenOf(b.p_username);
+    if (!them) return reason(route, 404, "not-found");
+    if (them[0] === t) return reason(route, 400, "self");
+    const f = pair(t, them[0]);
+    if (f && f.status === "pending" && f.from === them[0]) { f.status = "accepted"; return json(route, 200, "friend"); }
+    if (!f) FRIENDSHIPS.push({ from: t, to: them[0], status: "pending" });
+    return json(route, 200, relation(t, them[0]));
+  });
+  await friendFn("answer_friend", (route, b, t) => {
+    const them = tokenOf(b.p_username); const f = them && FRIENDSHIPS.find((x) => x.from === them[0] && x.to === t && x.status === "pending");
+    if (!f) return json(route, 200, false);
+    if (b.p_accept) f.status = "accepted"; else FRIENDSHIPS.splice(FRIENDSHIPS.indexOf(f), 1);
+    return json(route, 200, true);
+  });
+  await friendFn("remove_friend", (route, b, t) => {
+    const them = tokenOf(b.p_username); const f = them && pair(t, them[0]);
+    if (!f || (f.status === "pending" && f.from !== t)) return json(route, 200, false);
+    FRIENDSHIPS.splice(FRIENDSHIPS.indexOf(f), 1);
+    return json(route, 200, true);
+  });
+  await friendFn("send_link", (route, b, t) => {
+    const l = links.get(b.p_code);
+    if (!l || l.deleted || l.owner_token !== t) return reason(route, 404, "not-found");
+    let n = 0;
+    for (const u of b.p_usernames || []) {
+      const them = tokenOf(u);
+      if (them && relation(t, them[0]) === "friend") { SHARES.push({ code: b.p_code, from: t, to: them[0], at: new Date().toISOString() }); n++; }
+    }
+    return json(route, 200, n);
+  });
+  await friendFn("shared_with_me", (route, b, t) => json(route, 200, SHARES.filter((x) => x.to === t && !links.get(x.code).deleted).reverse().map((x) => {
+    const l = links.get(x.code);
+    return { code: l.code, title: l.title, apple_name: l.apple_name, owner: l.owner, artwork_url: l.artwork_url,
+      track_count: l.tracks.length, matched_count: l.matched_count, sender: PEOPLE.has(x.from) ? PEOPLE.get(x.from).username : null, shared_at: x.at };
+  })));
   return ctx;
 }
+
+const PEOPLE = new Map(); // session token → { username, display_name }
+const FRIENDSHIPS = [];    // { from, to, status: "pending" | "accepted" } (tokens)
+const SHARES = [];         // { code, from, to, at }
+function setPerson(token, username, display_name) { PEOPLE.set(token, { username, display_name: display_name || "" }); }
 
 // After tapping Create link: wait for the match, then tap Create playlist (unless a field
 // error or a build error stopped it), then wait for the link or an error.
@@ -155,4 +222,4 @@ async function settled(page) {
   });
 }
 
-module.exports = { stubServer, finishBuild, settled, setReport, calls, links, SONGS };
+module.exports = { stubServer, finishBuild, settled, setReport, setPerson, calls, links, SONGS };

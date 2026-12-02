@@ -1,7 +1,7 @@
 # Lab 3 Backlog — Crossfade
 
 **Status:** draft. Research closed at two interviews (W01, W02; ADR 0033): the evidence for S7 is split.
-**Last updated:** 2026-12-02. S17 reworded for one Playlists list (ADR 0034); S21 (welcome
+**Last updated:** 2026-12-02. S13 rewritten and built (Friends, ADR 0036); S17 reworded for one Playlists list (ADR 0034); S21 (welcome
 screen, ADR 0035) added to the holding pen. Before that, 2026-11-19: S7 AC 4 allows a labelled near-version link (ADR 0026); S19
 (sender edits a sent playlist) and S20 (playlist page with cover and owner, ADR 0025) added to
 the holding pen. Before that, 2026-11-05: S16 (search Spotify to build a playlist) added to the holding
@@ -341,24 +341,39 @@ account connection (ADR 0006).
 
 ---
 
-**S13.** As a sender, I want a Friends screen that shows my friends' playlists and songs
-and how similar our taste is, so that I know what to send whom.
+**S13.** As a sender, I want to find people on Crossfade by username, add them as friends,
+and send them a playlist in the app, so that I don't have to text every link.
+
+**Changed 2026-12-02** (ADR 0036), at the founder's request: "I can't send a link for my
+friends, it doesn't show us as actual friends, I want to look up people who have used the
+app." The first version (friends' libraries and a taste-match percentage) needed recipient
+OAuth (ADR 0006) and is dropped; see the note under Evidence. **Built.**
 
 **Acceptance criteria**
 
-- [ ] **Given** a friend, **when** I open them, **then** I see their playlists, their
-  songs, a taste-match percentage, and the artists we share.
-- [ ] **Given** I have no friends added, **when** I open Friends, **then** I see an
-  empty state that explains how to add one, not a blank list.
-- [ ] **Negative — Given** a friend's library can't be read, **when** I open them,
-  **then** I see which service failed, and no match percentage is computed from partial
-  data.
+- [x] **Given** I'm signed in with a username, **when** I search 2+ letters of a username
+  or name, **then** I see matching people (never their email) with Add friend, Requested,
+  Accept or Friends. One letter asks for more; no match says people need a username to
+  show up. *(F3)*
+- [x] **Given** I tap Add friend, **when** they open Friends, **then** they see my request
+  and can Accept or Decline; after Accept we're friends on both sides. *(F4, F5)*
+- [x] **Given** a friend, **when** I tap Send to a friend on my link and pick them, **then**
+  it's in their Playlists on any device, marked `Sent to you by @me`. A link I delete drops
+  out of their list. *(F6, F6f)*
+- [x] **Given** I have no friends, **when** I open Friends or Send to a friend, **then** I see
+  `No friends yet` with my username or a way to find friends, not a blank list. *(F3e)*
+  Without a username, Friends asks me to pick one first. *(F2)*
+- [x] **Negative — Given** Crossfade's database refuses or can't be reached, **when** I add,
+  accept or remove someone, **then** I see `Couldn't reach Crossfade. Nothing changed.` and
+  can tap again; if Friends can't load, I get Try again. *(F7f)* Remove asks first. *(F7)*
+- Database rules (only friends receive a link, only your own link can be sent, no direct
+  table reads, no search signed out) are checked against the migration in PGlite, not in
+  the repo's test suite yet.
 
-**Evidence.** **NONE.** It needs Crossfade accounts, plus read access to friends'
-libraries. On Spotify that means recipient OAuth, which the 5-user dev-mode cap limits
-(ADR 0006). The closest research is S10, which is itself unevidenced. Taste match was
-first sketched in `docs/design/prototype-v2/`. The sample friends came out of the app on
-2026-11-12 (ADR 0022). Friends now shows only its empty state.
+**Evidence.** **NONE.** Founder request. W02 shared playlists with a friend on another app
+but said nothing about finding people inside an app. The dropped taste-match version needed
+Crossfade accounts and read access to friends' libraries, i.e. recipient OAuth, which the
+5-user dev-mode cap limits (ADR 0006).
 
 ---
 

@@ -27,9 +27,12 @@
           try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
           if (res.ok) return data;
           var msg = data && typeof data.error === "string" ? data.error : "";
-          if (res.status === 401 || res.status === 403) throw fail("signed-out", msg);
-          if (res.status === 404 && msg) throw fail("not-found", msg);
-          throw fail("http", msg);
+          // A database function's own reason (raise exception 'not-found'), e.g. for Friends.
+          var reason = data && typeof data.message === "string" ? data.message : "";
+          var e = res.status === 401 || res.status === 403 ? fail("signed-out", msg)
+            : res.status === 404 && msg ? fail("not-found", msg) : fail("http", msg);
+          e.reason = reason;
+          throw e;
         });
       }, function () { throw fail("network"); })
       .finally(function () { clearTimeout(timer); });
@@ -52,6 +55,14 @@
     search: function (token, q) { return fn("search-songs", { q: q }, token); },
     // ADR 0032: edit a link already sent. remove holds the link's 0-based row positions.
     edit: function (token, code, remove, add) { return fn("edit-link", { code: code, remove: remove, add: add }, token); },
+    // ADR 0036: friends. Only people with a username can be found, added or sent a link.
+    searchPeople: function (token, q) { return rpc("search_people", { p_q: q }, token); },
+    myFriends: function (token) { return rpc("my_friends", {}, token); },
+    addFriend: function (token, username) { return rpc("add_friend", { p_username: username }, token); },
+    answerFriend: function (token, username, accept) { return rpc("answer_friend", { p_username: username, p_accept: accept }, token); },
+    removeFriend: function (token, username) { return rpc("remove_friend", { p_username: username }, token); },
+    sendLink: function (token, code, usernames) { return rpc("send_link", { p_code: code, p_usernames: usernames }, token); },
+    sharedWithMe: function (token) { return rpc("shared_with_me", {}, token); },
     publish: function (token, buildId, title, remove, add) {
       return fn("publish-link", { build_id: buildId, title: title, remove: remove, add: add }, token);
     },

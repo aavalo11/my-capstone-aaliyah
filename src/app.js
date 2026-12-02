@@ -227,10 +227,17 @@
         report: { owner: r.owner || null, artwork: r.artwork || null, name: r.apple_name || null } };
     });
   }
-  function withReceived(rows) {
-    var mine = {};
-    rows.forEach(function (r) { mine[r.code] = true; });
-    return rows.concat(receivedRows(mine)).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
+  // shared: links friends sent you in the app (ADR 0036), on any device. They win over this
+  // browser's copy of the same link, since they know who sent it.
+  function withReceived(rows, shared) {
+    var seen = {};
+    rows.forEach(function (r) { seen[r.code] = true; });
+    var sent = (Array.isArray(shared) ? shared : []).filter(function (x) { return !seen[x.code]; }).map(function (x) {
+      seen[x.code] = true;
+      return { code: x.code, title: x.title, created_at: x.shared_at, received: true, sender: x.sender || null,
+        report: { owner: x.owner || null, artwork: x.artwork_url || null, name: x.apple_name || null } };
+    });
+    return rows.concat(sent, receivedRows(seen)).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
   }
 
   // What to tell the sender when a database change fails.
@@ -254,8 +261,10 @@
     // Signed out there's no account to have made anything (ADR 0021): only friends' links.
     if (!window.CrossfadeAuth.user()) { myLinksCache = null; drawMyLinks(box, receivedRows({}), notice); return; }
     if (!myLinksCache) box.innerHTML = '<div class="card">' + stateBlock("Loading…", "") + "</div>";
-    fetchMyLinks().then(function (rows) {
-      rows = withReceived(rows);
+    // Links friends sent in the app are extra: if they can't load, your own links still show.
+    var shared = window.CrossfadeServer.sharedWithMe(window.CrossfadeAuth.token()).catch(function () { return []; });
+    Promise.all([fetchMyLinks(), shared]).then(function (got) {
+      var rows = withReceived(got[0], got[1]);
       myLinksCache = rows;
       if (document.getElementById("my-links") === box) drawMyLinks(box, rows, notice);
     }, function (err) {
@@ -850,19 +859,22 @@
         // Links saved online (ADR 0029) open anywhere. Older ones lived only in this browser (ADR 0010).
         after: '<p class="small muted pl-sub" id="share-msg" role="status">' + (link.server ? "" :
           "This link was made before Crossfade saved links online, so it opens only on this device.") + "</p>" }) +
-      (hasSongs && link.server ? '<div class="edit-songs-bar"><button class="btn quiet" type="button" id="edit-songs">Edit songs</button>' +
-        '<span class="small muted" id="edit-saved" role="status"></span></div>' : "") +
+      (link.server ? '<div class="edit-songs-bar">' + (hasSongs ? '<button class="btn quiet" type="button" id="edit-songs">Edit songs</button>' : "") +
+        '<button class="btn quiet" type="button" id="send-friends">Send to a friend</button>' +
+        '<span class="small muted" id="edit-saved" role="status"></span></div><div class="card send-panel" id="send-panel" hidden></div>' : "") +
       '<div class="card" id="link-songs">' + (hasSongs
         ? window.CrossfadeReport.list(report.tracks)
         : stateBlock("No songs in this link", "Make a new link to send this playlist with its songs.",
             '<a class="btn quiet" href="#/create">Make a link</a>')) + "</div>";
     wireShare(document.getElementById("share-link"), document.getElementById("share-msg"), link.title, url);
+    wireSendToFriends(code);
 
     // ADR 0032: edit the songs of a link already sent. The friend's link shows the new list.
     var editBtn = document.getElementById("edit-songs");
     if (editBtn) editBtn.onclick = function () {
       var box = document.getElementById("link-songs");
       editBtn.parentNode.style.display = "none";
+      document.getElementById("send-panel").hidden = true;
       editDraft(box, { report: { tracks: report.tracks }, publishable: true }, link.title, function () {
         renderLink(code); // reload from the database, so this page shows what the friend sees
       }, {
@@ -906,19 +918,206 @@
     if (e.key === window.CrossfadeReceived.KEY && document.getElementById("my-links") && !linkMode) loadMyLinks();
   });
 
-  // Friends starts empty (ADR 0022). There are no sample friends, and no way yet to add one.
-  // TODO(W10): real data. Friends would come from the database once S13 has evidence.
+  // ---------- friends (ADR 0036) ----------
+  // Find people by username or name, ask to be friends, answer requests, remove a friend.
+  // Everything goes through Crossfade's database functions; only people with a username exist here.
+
+  var FRIEND_ERRORS = {
+    "no-username": "Pick a username first, so they can see who's asking.",
+    "not-found": "There's no one with that username anymore.",
+    self: "That's you.",
+  };
+  function friendError(err) {
+    if (err && err.name === "signed-out") return "Your sign-in ran out. Sign in again, then try once more.";
+    return (err && FRIEND_ERRORS[err.reason]) || "Couldn't reach Crossfade. Nothing changed. Try again.";
+  }
+
+  function personRow(p, actions) {
+    var name = p.display_name || p.username;
+    return '<li class="row person-row" data-username="' + esc(p.username) + '">' +
+      avatar({ name: name, avatar_url: p.avatar_url }, "avatar person-avatar") +
+      '<div class="grow"><a class="title" href="/u/' + esc(encodeURIComponent(p.username)) + '">' + esc(name) + "</a>" +
+      '<div class="small muted">@' + esc(p.username) + "</div></div>" +
+      '<div class="link-actions">' + actions + "</div></li>";
+  }
+  var pill = function (act, label, cls) { return '<button class="pill' + (cls ? " " + cls : "") + '" type="button" data-act="' + act + '">' + label + "</button>"; };
+  var RELATION_ACTION = {
+    none: pill("add", "Add friend"),
+    requested: '<span class="pill" data-state="requested">Requested</span>',
+    incoming: pill("accept", "Accept"),
+    friend: '<span class="pill good" data-state="friend">Friends</span>',
+  };
+
+  var friendsData = null;   // the last my_friends answer
+  var removing = null;      // the username whose Remove is waiting for a yes
+  var lastSearch = "";
+
   function renderFriends() {
-    var html = "<h1>Friends</h1>";
-    if (DEMO === "error") {
-      html += '<div class="card" id="friends-error">' + stateBlock("Couldn't load your friends",
-        "Crossfade couldn't reach its database. Try again in a moment.",
-        '<button class="btn quiet" type="button" onclick="location.reload()">Try again</button>') + "</div>";
-    } else {
-      html += '<div class="card" id="friends-empty">' + stateBlock("No friends yet",
-        "Friends you share playlists with will show up here.") + "</div>";
+    view.innerHTML = "<h1>Friends</h1>" + '<div id="friends">' + stateBlock("Loading…", "") + "</div>";
+    var box = document.getElementById("friends");
+    if (!window.CrossfadeAuth.user()) {
+      box.innerHTML = '<div class="card" id="friends-signin">' + stateBlock("Sign in to find friends",
+        "Add friends by their Crossfade username and send them playlists. Anyone can still open a link you text them.", signInButton()) + "</div>";
+      wireSignIn(box);
+      return;
     }
-    view.innerHTML = html;
+    removing = null; lastSearch = "";
+    loadFriends();
+  }
+
+  function loadFriends(notice) {
+    var box = document.getElementById("friends");
+    if (!box) return;
+    var got = DEMO === "empty" ? Promise.resolve({ me: null, friends: [], incoming: [], outgoing: [] })
+      : window.CrossfadeServer.myFriends(window.CrossfadeAuth.token());
+    got.then(function (d) {
+      friendsData = d || { me: null, friends: [], incoming: [], outgoing: [] };
+      if (document.getElementById("friends") === box) drawFriends(box, notice);
+    }, function (err) {
+      box.innerHTML = '<div class="card" id="friends-error">' + stateBlock("Couldn't load your friends",
+        err && err.name === "signed-out" ? "Your sign-in ran out. Sign in again to see them." : "Crossfade couldn't reach its database. Try again in a moment.",
+        '<button class="btn quiet" type="button" id="friends-retry">Try again</button>') + "</div>";
+      document.getElementById("friends-retry").onclick = function () { loadFriends(); };
+    });
+  }
+
+  function drawFriends(box, notice) {
+    var d = friendsData;
+    if (!d.me) {
+      box.innerHTML = '<div class="card" id="friends-username">' + stateBlock("Pick a username first",
+        "Friends find you by your username, and see it on playlists you send them.",
+        '<a class="btn" href="#/account">Pick a username</a>') + "</div>";
+      return;
+    }
+    var list = function (rows, actions) { return '<div class="card"><ul class="list">' + rows.map(function (p) { return personRow(p, actions(p)); }).join("") + "</ul></div>"; };
+    var html = (notice ? '<div class="notice" role="status" id="friends-msg">' + esc(notice) + "</div>" : '<div id="friends-msg" role="status"></div>') +
+      '<form class="card people-search" id="people-search" novalidate role="search">' +
+        '<label for="people-q">Find people on Crossfade</label>' +
+        '<div class="search-row"><input id="people-q" type="search" autocomplete="off" placeholder="Username or name" value="' + esc(lastSearch) + '">' +
+        '<button class="btn" type="submit">Search</button></div>' +
+        '<div class="small muted">You\'re <b>@' + esc(d.me.username) + "</b>. Friends can find you by that.</div>" +
+        '<div id="people-results"></div></form>';
+    if (d.incoming.length) {
+      html += '<h2>Requests</h2><div id="friend-requests">' + list(d.incoming, function () {
+        return pill("accept", "Accept", "good") + pill("decline", "Decline");
+      }) + "</div>";
+    }
+    html += '<h2>Your friends</h2><div id="friend-list">' + (d.friends.length ? list(d.friends, function (p) {
+      return removing === p.username ? '<span class="small">Remove?</span>' + pill("confirm-remove", "Remove", "warn") + pill("cancel-remove", "Cancel")
+        : pill("remove", "Remove", "warn");
+    }) : '<div class="card" id="friends-empty">' + stateBlock("No friends yet",
+        "Search for someone above, or tell them your username: @" + d.me.username + ".") + "</div>") + "</div>";
+    if (d.outgoing.length) {
+      html += '<h2>Requests you sent</h2><div id="friend-outgoing">' + list(d.outgoing, function () { return pill("cancel-request", "Cancel"); }) + "</div>";
+    }
+    box.innerHTML = html;
+    document.getElementById("people-search").onsubmit = function (e) { e.preventDefault(); searchPeople(); };
+    if (lastSearch) searchPeople(true);
+    box.onclick = function (e) {
+      var btn = e.target.closest("[data-act]");
+      if (!btn || btn.disabled) return;
+      var who = btn.closest("[data-username]").getAttribute("data-username");
+      friendAction(btn, btn.getAttribute("data-act"), who);
+    };
+  }
+
+  function friendAction(btn, act, who) {
+    if (act === "remove") { removing = who; drawFriends(document.getElementById("friends")); return; }
+    if (act === "cancel-remove") { removing = null; drawFriends(document.getElementById("friends")); return; }
+    var S = window.CrossfadeServer, t = window.CrossfadeAuth.token();
+    var call = act === "add" ? S.addFriend(t, who)
+      : act === "accept" ? S.answerFriend(t, who, true)
+      : act === "decline" ? S.answerFriend(t, who, false)
+      : S.removeFriend(t, who); // confirm-remove, cancel-request
+    var said = { add: "Friend request sent to @" + who + ".", accept: "You and @" + who + " are friends now.",
+      decline: "Request from @" + who + " declined.", "confirm-remove": "@" + who + " isn't your friend anymore. Links you sent stay sent.",
+      "cancel-request": "Request to @" + who + " cancelled." }[act];
+    btn.disabled = true; // one tap, one request
+    call.then(function (result) {
+      removing = null;
+      if (act === "add" && result === "friend") said = "You and @" + who + " are friends now. They'd already asked.";
+      loadFriends(said);
+    }, function (err) {
+      btn.disabled = false;
+      var msg = document.getElementById("friends-msg");
+      if (msg) { msg.className = "notice error"; msg.textContent = friendError(err); }
+    });
+  }
+
+  function searchPeople(quiet) {
+    var input = document.getElementById("people-q"), out = document.getElementById("people-results");
+    if (!input || !out) return;
+    var q = input.value.trim();
+    lastSearch = q;
+    if (q.length < 2) {
+      out.innerHTML = quiet ? "" : '<div class="field-error" role="alert">Type at least 2 letters of a username or name.</div>';
+      return;
+    }
+    out.innerHTML = '<div class="small muted">Searching…</div>';
+    window.CrossfadeServer.searchPeople(window.CrossfadeAuth.token(), q).then(function (rows) {
+      if (input.value.trim() !== q) return; // a newer search is on its way
+      rows = Array.isArray(rows) ? rows : [];
+      out.innerHTML = rows.length ? '<ul class="list" id="people-list">' + rows.map(function (p) {
+        return personRow(p, RELATION_ACTION[p.relation] || RELATION_ACTION.none);
+      }).join("") + "</ul>"
+        : '<div class="small muted" id="people-none">No one found. People show up here once they\'ve picked a Crossfade username.</div>';
+    }, function (err) {
+      out.innerHTML = '<div class="field-error" role="alert">' + esc(friendError(err)) + "</div>";
+    });
+  }
+
+  // ADR 0036: send one of your links to friends. They find it in Playlists, on any device.
+  function wireSendToFriends(code) {
+    var btn = document.getElementById("send-friends");
+    if (!btn) return;
+    btn.onclick = function () {
+      var panel = document.getElementById("send-panel");
+      panel.hidden = false;
+      btn.disabled = true;
+      panel.innerHTML = stateBlock("Loading your friends…", "");
+      var close = '<button class="btn quiet" type="button" data-close>Close</button>';
+      var wireClose = function () {
+        var c = panel.querySelector("[data-close]");
+        if (c) c.onclick = function () { panel.hidden = true; btn.disabled = false; };
+      };
+      window.CrossfadeServer.myFriends(window.CrossfadeAuth.token()).then(function (d) {
+        var friends = (d && d.friends) || [];
+        if (!friends.length) {
+          panel.innerHTML = '<div id="send-none">' + stateBlock("No friends yet",
+            "Add friends on Crossfade to send them playlists here. You can always Share the link instead.",
+            '<a class="btn quiet" href="#/friends">Find friends</a>' + close) + "</div>";
+          wireClose();
+          return;
+        }
+        panel.innerHTML = '<form id="send-form" novalidate><div class="small muted">Send to</div><ul class="list send-list">' + friends.map(function (p) {
+          return '<li class="row"><label class="send-pick"><input type="checkbox" value="' + esc(p.username) + '"> ' +
+            esc(p.display_name || p.username) + ' <span class="small muted">@' + esc(p.username) + "</span></label></li>";
+        }).join("") + '</ul><div class="field-error" id="send-error" role="alert"></div>' +
+          '<div class="draft-actions"><button class="btn" type="submit" id="send-go" disabled>Send</button>' + close + "</div></form>";
+        wireClose();
+        var form = document.getElementById("send-form"), go = document.getElementById("send-go");
+        var picked = function () { return [].slice.call(form.querySelectorAll("input:checked")).map(function (i) { return i.value; }); };
+        form.onchange = function () { go.disabled = !picked().length; };
+        form.onsubmit = function (e) {
+          e.preventDefault();
+          var names = picked();
+          if (!names.length) return;
+          go.disabled = true; go.textContent = "Sending…";
+          window.CrossfadeServer.sendLink(window.CrossfadeAuth.token(), code, names).then(function (n) {
+            panel.innerHTML = '<div class="notice" role="status" id="send-done">Sent to ' + esc(n) + (n === 1 ? " friend" : " friends") +
+              ". It's in their Playlists.</div>" + close;
+            wireClose();
+          }, function (err) {
+            go.disabled = false; go.textContent = "Send";
+            document.getElementById("send-error").textContent = err && err.reason === "not-found"
+              ? "This link was deleted, so it can't be sent." : friendError(err);
+          });
+        };
+      }, function (err) {
+        panel.innerHTML = '<div id="send-failed">' + stateBlock("Couldn't load your friends", friendError(err), close) + "</div>";
+        wireClose();
+      });
+    };
   }
 
   function renderSettings() {

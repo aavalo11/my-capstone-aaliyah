@@ -19,6 +19,7 @@ async function signedIn(ctx) {
       }));
     }
   }, [USER, token]);
+  ctx.crossfadeToken = token; // friends.js gives this account a username with setPerson()
   return ctx;
 }
 

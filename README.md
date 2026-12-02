@@ -257,7 +257,7 @@ node tests/e2e/run.js              # browser checks; first run needs Playwright,
 | Welcome screen | Real: shows once, the first time a signed-out visitor opens the app, with Sign in or Not now; never on a friend's link (ADR 0035, S21). `?demo=welcome` shows it again |
 | Playlists | One list (ADR 0034). Links you made, in the database: rename, delete, and **Edit songs** after the link is sent (ADR 0031, ADR 0032); delete doesn't remove the Spotify playlist yet. Friends' links this browser has opened, marked *Sent to you* (S17) |
 | Friend page `/p/<code>` | Real: anyone opens it with no sign-in and sees the songs and **Play in Spotify**, or *removed* after a delete. `/p/sample` is a sample playlist (ADR 0009) |
-| Friends | Empty for everyone: *No friends yet* (ADR 0022, backlog S13 holding pen) |
+| Friends | Real, in the database: search people by username or name, Add friend → Accept or Decline, Remove. **Send to a friend** on a link's page puts it in their Playlists, marked *Sent to you by @you*. Needs a username (ADR 0036, S13, holding pen) |
 | Profile icon → Account | Real: sign in with Google through Supabase Auth, see your name, email and photo, sign out (ADR 0019, S14) |
 | Account → profile, `/u/<username>` | Real: pick a username, edit your display name and bio, share a profile link anyone can open (ADR 0020, S18, holding pen). Your playlists aren't on it yet |
 | Home → Listening history, Fix a match, How matching works | Hidden. Not built (S12, S9), and matching isn't explained on screen (ADR 0016) |

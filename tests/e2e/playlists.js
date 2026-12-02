@@ -58,11 +58,12 @@ const NEAR = SAMPLE.tracks.filter((t) => t.tier === "unmatched" && t.near).lengt
   check("P4", versions.length === 1 && versions[0] === "On Spotify: Get You · Daniel Caesar, Kali Uchis" && !label,
     `versions shown=${JSON.stringify(versions)}, "Close match" label=${label}`);
 
-  // P5 (ADR 0022): Friends has no sample people, only its empty state, even at an old friend's address.
-  await p.goto(BASE + "/#/friends"); await p.waitForSelector("#friends-empty");
+  // P5 (ADR 0022, 0036): Friends has no sample people, even at an old friend's address. An
+  // account without a username is asked to pick one first (friends.js checks the rest).
+  await p.goto(BASE + "/#/friends"); await p.waitForSelector("#friends-username");
   const friends = txt(await p.textContent("#view"));
-  await p.goto(BASE + "/#/friends/jordan/playlists/0"); await p.waitForSelector("#friends-empty");
-  check("P5", friends.includes("No friends yet") && !/Sample|match|Jordan/i.test(friends) && !(await p.$(".friend-card")),
+  await p.goto(BASE + "/#/friends/jordan/playlists/0"); await p.waitForSelector("#friends-username");
+  check("P5", friends.includes("Pick a username first") && !/Sample|match|Jordan/i.test(friends) && !(await p.$(".friend-card")),
     `"${friends}"`);
 
   // P5f: Friends has an error state.
