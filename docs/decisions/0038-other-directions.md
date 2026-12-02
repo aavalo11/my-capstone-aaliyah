@@ -1,8 +1,10 @@
 # 0038 · Any direction between Apple Music, Spotify and YouTube Music, without a paid API
 
 **Date.** 2026-12-02
-**Status.** Decided. Evidence: NONE (founder request). W01 declined the cross-service premise
-and W02 supported it only for Apple → Spotify, so the new directions sit in the holding pen (S22).
+**Status.** Decided. Evidence: NONE (founder request). W01 declined the cross-service premise;
+W02 supports the job (retyping a friend's playlist) without saying which apps, so the new
+directions sit in the holding pen (S22). *Corrected 2026-12-02: this first said W02 supported
+Apple → Spotify only, an over-read of `interview-02.md`.*
 
 **Context.** The founder: "how come i can send the apple music and it opens on spotify but not
 vice versa", then "on the main app i want the user to be able to choose what playlist they have

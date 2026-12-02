@@ -605,8 +605,11 @@ ADR 0039).
   songs instead, and nothing is sent. *(D1f)* **Given** the same app is at both ends, or
   YouTube or iTunes fails, **then** I see why and nothing is made. *(D6f; unit: Negative ×3)*
 
-**Evidence.** **NONE.** Founder request. W01 declined the cross-service premise; W02 supported
-it for Apple → Spotify only. Nobody has asked for the reverse yet.
+**Evidence.** **NONE.** Founder request. W01 declined the cross-service premise. W02 (a Spotify
+user) found retyping a friend's playlist tedious, but the notes don't say which app the friend
+was on, so W02 supports the job, not any one direction. Nobody has asked for a new direction.
+*(Corrected 2026-12-02: this first said W02 supported Apple → Spotify only, which over-read the
+note; `interview-02.md` says not to assume the friend used Apple Music.)*
 
 ---
 
