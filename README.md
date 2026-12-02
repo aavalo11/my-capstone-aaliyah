@@ -6,9 +6,9 @@ itself as a real, playable playlist in whatever service your friend already uses
 The thing it replaces is a screenshot of a tracklist that the other person has to retype
 song by song. Most of the time, they don't — so the playlist never actually gets shared.
 
-**Status (2026-12-01):** Live end to end. The front end is on Cloudflare Pages, and the
-server (four Supabase Edge Functions: match, search, publish, edit) is deployed against the
-**real** Spotify and database. Phase 11 (benchmark and demo) is next. Solo capstone for
+**Status (2026-12-02):** Live end to end. The front end is on Cloudflare Pages, and the
+server (five Supabase Edge Functions: match, search, publish, edit, delete) runs against the
+**real** Spotify and database. Phase 11 (benchmark and demo) is in progress. Solo capstone for
 IST300, Syracuse University, Fall 2026. See *Phases* below.
 
 **Live URL:** https://crossfade-e0a.pages.dev. Every push to `main` deploys it
@@ -16,68 +16,99 @@ IST300, Syracuse University, Fall 2026. See *Phases* below.
 frozen on the 2026-11-16 version: Netlify paused its deploys, so
 it's missing everything since, including the real server; use the Cloudflare one. `/p/sample` works for anyone.
 
-## Run it
+## How to run it
 
-**You need:**
-- **Python 3.9 or newer** to run the app (macOS ships with one). Check: `python3 --version`.
-- **Node 24** for the tests. They run the server's TypeScript files directly, with no build
-  step, and they're tested on Node 24; older versions may refuse the `.ts` files.
-  Check: `node --version` should print `v24.…`. Node comes with npm, which the browser tests need.
-- **An internet connection.** Creating a link calls Crossfade's Supabase server.
+**What it is:** a web app for someone who wants to send a friend a playlist that's on a
+different music app: paste an Apple Music playlist link (or a YouTube playlist, or songs
+copied from Spotify), and the friend gets one link that plays it in Spotify, Apple Music or
+YouTube Music, without signing in.
 
-You don't need npm, a build step or any keys to run the app itself.
+### You need
+
+- **Python 3.9 or newer**, only to serve the app's files (macOS ships with one). Check: `python3 --version`.
+- **Node 24**, only for the tests. They run the server's TypeScript files directly, with no
+  build step; older Node versions refuse the `.ts` files. Check: `node --version` prints `v24.…`.
+  Node comes with npm, which the browser tests need once.
+- **A Google account**, to sign in as a sender. Friends opening a link never sign in.
+- **An internet connection.** Making a link calls Crossfade's own hosted server (Supabase),
+  which is already set up: you don't need a Supabase, Spotify or Google Cloud account.
+
+### Get the code and install
 
 ```bash
 git clone https://github.com/aavalo11/my-capstone-aaliyah.git
 cd my-capstone-aaliyah
-cp .env.example .env        # optional for now, see Secrets below
+```
+
+There is nothing to install for the app: no `npm install`, no build step. The browser tests
+need Playwright once, under *Run the tests* below.
+
+### Secrets
+
+```bash
+cp .env.example .env
+```
+
+**To run the app and the tests, leave every value as it is.** The app's Supabase address and
+**publishable** key are public by design and already in `src/config.js`; the real secrets live
+on Crossfade's server (Supabase secrets), never on your machine. The `.env` is only for the
+maintainer's terminal scripts in `scripts/`. Where each value comes from:
+
+| Variable | Used by | Where it comes from |
+|---|---|---|
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | `scripts/` (and the server, as Supabase secrets) | developer.spotify.com → Dashboard → the Crossfade app → Settings |
+| `SPOTIFY_REFRESH_TOKEN` | `scripts/` (and the server) | Run `node --env-file=.env scripts/spotify-refresh-token.ts` once and sign in as Crossfade's Spotify account |
+| `YOUTUBE_API_KEY` | the server only (YouTube links, ADR 0038) | Google Cloud → APIs & Services → enable YouTube Data API v3 → Credentials → API key |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | a terminal `curl` check | Copy both from `src/config.js` (Supabase → Project Settings → API) |
+
+### Start it
+
+```bash
 python3 -m http.server 8000 --bind 127.0.0.1 --directory src
 ```
 
-Open http://localhost:8000. Stop it with `Ctrl+C`.
+Then open **http://localhost:8000**. Stop it with `Ctrl+C`.
 
 **Use port 8000, exactly as above.** Google sign-in only returns to `http://localhost:8000` or
-`http://127.0.0.1:8000` (set in Supabase), and Crossfade's server only accepts requests from
-those two addresses. On another port the pages load, but **Sign in** and **Create** fail. If
-8000 is busy, stop whatever is using it (`lsof -i :8000` shows it) rather than changing the port.
+`http://127.0.0.1:8000`, and Crossfade's server only accepts requests from those two addresses.
+On another port the pages load, but **Sign in** and **Create** fail. If 8000 is busy, stop
+whatever is using it (`lsof -i :8000` shows it) rather than changing the port.
 
-**Pass signal:** Home shows *Nothing added yet* and the *Top songs* chart. Then tap the
-profile icon (top left) → **Sign in with Google**, and you land on *Account*, which reads
-Supabase. If Account says *Couldn't load your profile*, the free Supabase project is
-probably paused (see *Things that went wrong* below).
+**Pass signal:** the first time, a welcome screen fades in; tap **Not now**. Home shows
+*Nothing added yet* and the *Top songs* chart.
 
-**The MVP flow, end to end:** signed in, open **Create**, paste a shared US Apple Music
-playlist link (for example
-`https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D`) and a name, tap
-**Create link**. You see *Matching 12 of 53…*, then the report with **Create playlist** at
-the top (remove songs or search to add some first if you like). Tap it: a real Spotify
-playlist is made on Crossfade's account and you get the link with **Share**. Open that link
-in a private window or on a phone: no sign-in, the songs, and **Play in Spotify**. The
-matching runs on Crossfade's Supabase Edge Functions, so this needs the internet but no
-keys on your machine.
+### Try it
 
-**Secrets:** the app itself needs no `.env`. Its Supabase URL and **publishable** key are
-public by design and already in `src/config.js`. The `.env` is only for the terminal
-scripts in `scripts/`. `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` come from the
-Crossfade Spotify developer app (developer.spotify.com → Dashboard → the app → Settings).
-`SPOTIFY_REFRESH_TOKEN` comes from `scripts/spotify-refresh-token.ts`. The three Spotify
-values are also set as Supabase secrets for the Edge Functions (ADR 0029), and so is
-`YOUTUBE_API_KEY` (Google Cloud → YouTube Data API v3 → API key), which only YouTube links need (ADR 0038).
-`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` can be copied from `src/config.js`. Senders
-sign in with Google (ADR 0019); friends opening a link never sign in.
+- **Account:** there's no test password. Tap the profile icon (top left) → **Sign in with
+  Google** and use any Google account; you land on *Account*. Pick a username there if you
+  want to try Friends.
+- **The app starts empty**, so make a link: open **Create**, give it a name, paste this shared
+  US Apple Music playlist, leave **Send to** on Spotify, and tap **Create link**:
+  `https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D`
+  You see *Matching 12 of 53…*, then the report (remove songs or search to add some), then
+  **Create playlist**, a real Spotify playlist on Crossfade's account, and the link with **Share**.
+- **Be the friend:** open that link in a private window or on a phone: no sign-in, the songs,
+  and **Play in Spotify**. A sample needs no sign-in at all: http://localhost:8000/p.html?code=sample
+- **Other directions:** paste the same link with **Send to** on Apple Music or YouTube Music.
+- **Empty and error states:** add `?demo=empty` or `?demo=error` before the `#`, for example
+  http://localhost:8000/?demo=error#/home.
+- **If Sign in or Account says it couldn't load:** Crossfade's free Supabase project pauses
+  after about a week of no use. Ask the maintainer to restore it (Supabase dashboard →
+  **Restore project**, a few minutes).
 
-**Tests:**
+### Run the tests
 
 ```bash
-node --test tests/unit/*.test.js                               # no install
-cd tests && npm install && npx playwright install chromium && cd ..   # first time only (downloads ~150 MB)
-node tests/e2e/run.js
+node --test tests/unit/*.test.js                                      # no install, ~2 s
+cd tests && npm install && npx playwright install chromium && cd ..   # first time only (~150 MB)
+node tests/e2e/run.js                                                 # starts its own server on port 8123
 ```
+
+**Pass signal:** `ℹ fail 0`, then `All browser checks passed`. The app can stay running on 8000
+meanwhile. What each test covers, and what isn't tested and why: `docs/test-plan.md`.
 
 Heads-up: `npx playwright install chromium` can delete **older** Playwright browsers cached
 on your machine by other projects; those projects re-download theirs next time they run.
-
-What each test covers, and what isn't tested and why: `docs/test-plan.md`.
 
 ---
 
@@ -97,7 +128,7 @@ Each phase links to what it produced. Dates are from the commit history.
 | 8 | **Outside services** | Oct 29–Nov 3 | Read Apple's public share page, no key (ADR 0012); first outside call (ADR 0013); pay for Spotify Premium (ADR 0014) | Done |
 | 9 | **The bridge: `create-link`** | Nov 5–19 | Apple reader, R2 matching, steps 1–9 with retries and cleanup, a dry run against a real playlist (ADR 0015) | Done |
 | 10 | **Deploy and go live** | Nov 19–29 | Spotify credentials; the links/builds migration; three Edge Functions with edit-before-publish (ADR 0029); Create, the friend's page and Made by me on the real database (ADR 0031); Cloudflare Pages (ADR 0027); `docs/test-plan.md` | **Done** (CP-M4) |
-| 11 | **Benchmark and demo** | after 10 | Match-rate benchmark (PRD §8) on 5 playlists, then the six-shot screen recording | Not started |
+| 11 | **After the gate, and the benchmark** | Dec 2 → | One Playlists list and a welcome screen (ADR 0034, 0035); Friends and profiles (ADR 0036, 0037); Send to Spotify, Apple Music or YouTube Music (ADR 0038, 0039); delete removes the Spotify playlist (ADR 0040); the match-rate benchmark (PRD §8) on 5 playlists, then the six-shot screen recording | In progress: benchmark and recording left |
 
 ### Phase 9 on screen
 
@@ -157,7 +188,7 @@ docs/decisions/            one file per call that could have gone otherwise
 docs/features/             one card per built feature: checks, evidence, what I corrected
 supabase/schema.sql        first database setup (profiles); maintainer only
 supabase/migrations/       links, songs and builds tables + database functions (ADR 0029)
-supabase/functions/        the four deployed Edge Functions; shared code in create-link/
+supabase/functions/        the five deployed Edge Functions; shared code in create-link/
 scripts/                   terminal tools: one Spotify search, the create-link dry run
 src/                       the app: plain HTML/CSS/JS (started 2026-10-08)
 tests/                     unit tests + Playwright browser checks (started 2026-10-26)
@@ -166,7 +197,7 @@ tests/                     unit tests + Playwright browser checks (started 2026-
 
 ## Running this project
 
-> **Running it yourself? Use *Run it* at the top; that's all you need.** This section is the
+> **Running it yourself? Use *How to run it* at the top; that's all you need.** This section is the
 > maintainer's setup notes. You don't need your own Supabase project: the app already points
 > at Crossfade's, and its public key is in `src/config.js`.
 
@@ -227,8 +258,9 @@ app doesn't need it.
 
 I didn't like the layout of the first version, so I reworked it and added ideas I
 wanted: more buttons on Home (paste from clipboard, invite a friend, new and top songs),
-and a Friends screen that shows how friends interact: their playlists, their songs, and
-how similar our taste is.
+and a Friends screen where friends see each other's playlists and how long they've been
+friends (ADR 0036, 0037). "How similar our taste is" was in that first idea and was never
+built: Crossfade can't see anyone's listening (ADR 0006).
 
 ### Seeing every state
 
