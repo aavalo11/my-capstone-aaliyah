@@ -1,7 +1,7 @@
 # Crossfade — Product Requirements
 
 **Status:** v1 for CP-M2 · living spec, revised as the build proceeds
-**Last updated:** 2026-11-19 (R2 closest passing length wins, ADR 0024; R3 covers, owner and near versions, ADR 0025–0026)
+**Last updated:** 2026-12-02 (§12 added: what building changed, ADR 0012–0040; §7 rows that were later built are marked)
 **Owner:** A. Avalo
 **Builds from:** `01-concept-brief.md` (problem, job) · `backlog.md` (stories S1–S11,
 MoSCoW, MVP slice) · `research/interview-01.md` (W01) · `decisions/0002–0006`
@@ -294,7 +294,7 @@ Not in v1. The reasons are why each one is out, not just what.
 
 | Out | Why |
 |---|---|
-| Spotify → Apple Music | D2. Revisit only if W02/W03 are mostly Apple users. |
+| Spotify → Apple Music | D2. Revisit only if W02/W03 are mostly Apple users. **Built anyway, 2026-12-02, as a founder request with no evidence (ADR 0038, §12).** W02 was a Spotify user; W03 was dropped. |
 | Sender connects Apple Music; private or library-only playlists | D1. A shared link is the input. |
 | Recipient connects Spotify; "Save to my library" | D1. They can follow the playlist in Spotify themselves, and that's Spotify's feature, not mine. |
 | Fixing a bad match; remembered corrections (S9) | SHOULD. D3 keeps bad matches rare and R3 makes them visible. |
@@ -302,7 +302,7 @@ Not in v1. The reasons are why each one is out, not just what.
 | Collaborative playlists (S10) | Unevidenced. W01 contradicted it. |
 | Offline/downloads, size estimates, DJ offline sets (S1, S2, S4) | Real evidence, wrong job (ADR 0003). |
 | Buy links (S5), DJ CSV export (S3) | COULD. S3's evidence was withdrawn (ADR 0004). |
-| Other regions, sender accounts, history, deleting old playlists, analytics | Nothing in the demo needs them. |
+| Other regions, sender accounts, history, deleting old playlists, analytics | Nothing in the demo needs them. **Later built:** sender accounts (Google sign-in, ADR 0019) and deleting a link with its playlist (ADR 0031, 0040). Still out: other regions, listening history, analytics. |
 | **Never:** moving audio, controlling crossfade/transitions, synced cross-service playback | Hard constraints in `CLAUDE.md`: DRM, no API, no API. |
 
 ## 8. How I'll know it works
@@ -368,3 +368,23 @@ These go into `backlog.md` in the next commit, so the backlog stays the source o
 - **S6:** it's out of v1. Nobody connects, so there's nothing for a family-plan owner
   to see.
 - **MVP slice, shots 1 and 3:** the connect steps are removed.
+
+## 12. What building changed in this PRD (since CP-M2, Sep 27)
+
+The requirements above are the September decisions. Building showed where they were wrong.
+Each change is an ADR; this is the list, oldest first, so the two can be read together.
+
+| Date | Changed | Why | ADR |
+|---|---|---|---|
+| Oct 29 | R1/R2 read Apple's **public share page**, not the Apple Music API; no ISRCs, so no `exact` tier in v1 | The API needs the $99/yr Apple Developer Program (K2); the share page had all 52 tracks | 0012 |
+| Nov 12 | **Senders sign in with Google**, replacing the one passcode; the daily link limit is per account. Recipients still never sign in (D1 holds for them) | The founder wanted anyone to use it with their own account, and every link is still built on Crossfade's one Spotify account, so strangers still had to be stopped from filling it | 0019 |
+| Nov 19 | R2/R3: an unmatched song may show **Spotify's nearest version as a link**, never in the playlist | A real run of *70 degrees out* left three songs unmatched that Spotify had in another version (a Radio Edit, a copy 4.8 s longer, an explicit-only copy), and the friend had no way to find them | 0026 |
+| Nov 19 | R1 splits into **match → edit → publish**: the sender removes songs or adds one before anything reaches Spotify | Founder request: remove songs, or search Spotify and add some, before anything reaches Spotify | 0029 |
+| Nov 29 | Links live in the database, not the browser; the sender can **edit a playlist after sending it** (S19) | Links didn't show on the sender's other devices, a rename never reached the friend, and Delete said "removed" while the link kept working; a friend testing the app expected to fix a playlist after sending it | 0031, 0032 |
+| Nov 29 | Research **closes at two interviews**; S7's evidence is recorded as split | Three were planned in September, but no course requirement asks for a third; the demo and reflection say the evidence is one each way | 0033 |
+| Dec 2 | **Send to**: Apple Music, YouTube or copied Spotify songs in, Spotify, Apple Music or YouTube Music out. R2's rule is reused for Apple Music and YouTube matches; R3's miss line becomes `Not found on <app> (US)`; R5's single **Play in Spotify** button is per app (none for Apple Music, **Play all on YouTube** for YouTube) | Founder request. Spotify won't let an app read someone's playlist, so Spotify in means pasting songs; Apple won't make a playlist without the friend signing in (D1) | 0038, 0039 |
+| Dec 2 | R5 **delete** removes the Spotify playlist too, database first | A deleted link's playlist kept playing on Crossfade's account | 0040 |
+| Dec 2 | Friends, profiles, one Playlists list and a welcome screen (S13, S17, S21) | Founder requests, holding pen, `Evidence: NONE` | 0034–0037 |
+
+What didn't change: D1 (the friend never signs in or connects anything), R2's close rule
+itself (title, primary artist, ±3 s, explicit), the MVP slice, and §8's targets.
