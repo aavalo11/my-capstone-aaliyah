@@ -78,16 +78,25 @@ const SPOTIFY_SONGS = [1, 2, 3].map((n) => "https://open.spotify.com/track/" + I
     f3.misses.every((m) => m.includes("Not found on Apple Music (US)")),
     JSON.stringify({ review: toApple.review, play: f3.play, links: f3.hrefs.length, misses: f3.misses.length }));
 
-  // D4: Apple Music → YouTube Music: every song is a YouTube Music search, and the headline says so
-  // instead of "Matched N of N".
+  // D4: Apple Music → YouTube Music (ADR 0039): matched songs play their video, the rest are
+  // labelled searches, the headline says so, and Play all lists the matched videos in order.
   const toYT = await make(p, APPLE, "youtube", "For my YouTube friend");
   await friend.goto(toYT.url); await friend.waitForSelector("#tracks");
-  const f4 = await friend.evaluate(() => ({
-    head: document.getElementById("match-headline").textContent, rows: document.querySelectorAll("#tracks li").length,
-    hrefs: [...document.querySelectorAll("#tracks a.song-link")].map((a) => a.href), play: !!document.getElementById("play-spotify"),
-  }));
-  check("D4", /^\d+ songs · each opens a YouTube Music search$/.test(f4.head) && toYT.review.head === f4.head && f4.hrefs.length === f4.rows &&
-    f4.hrefs.every((h) => h.startsWith("https://music.youtube.com/search?q=")) && !f4.play, JSON.stringify({ head: f4.head, rows: f4.rows, play: f4.play }));
+  const f4 = await friend.evaluate(() => {
+    const rows = [...document.querySelectorAll("#tracks a.song-link")];
+    const watch = rows.filter((a) => a.href.startsWith("https://music.youtube.com/watch?v="));
+    const search = rows.filter((a) => a.href.startsWith("https://music.youtube.com/search?q="));
+    const all = document.getElementById("play-all");
+    return { head: document.getElementById("match-headline").textContent, rows: document.querySelectorAll("#tracks li").length,
+      watch: watch.map((a) => new URL(a.href).searchParams.get("v")), search: search.length,
+      searchLabelled: search.every((a) => a.querySelector("[data-search]")), watchLabelled: watch.some((a) => a.querySelector("[data-search]")),
+      all: all && all.href, allText: all && all.textContent, spotify: !!document.getElementById("play-spotify") };
+  });
+  const ids = f4.all ? new URL(f4.all).searchParams.get("video_ids").split(",") : [];
+  check("D4", f4.head === "Matched " + f4.watch.length + " of " + f4.rows + " · the rest open a YouTube Music search" && toYT.review.head === f4.head &&
+    f4.watch.length > 0 && f4.watch.length + f4.search === f4.rows && f4.searchLabelled && !f4.watchLabelled &&
+    f4.all.startsWith("https://www.youtube.com/watch_videos?video_ids=") && JSON.stringify(ids) === JSON.stringify(f4.watch) &&
+    f4.allText.includes("Play all on YouTube") && !f4.spotify, JSON.stringify({ head: f4.head, watch: f4.watch.length, search: f4.search, ids: ids.length }));
 
   // D5: Playlists says where each link goes; Spotify links say nothing extra.
   await p.goto(BASE + "/#/playlists"); await p.waitForSelector("#my-links-list");

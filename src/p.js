@@ -86,7 +86,7 @@
         catch (e) { /* nothing to show: the playlist is what the friend came for */ }
       }
       var to = link.to || "spotify";
-      var play = to === "spotify" ? R.playlistUrl(link.spotify_playlist_id) : null;
+      var btn = R.playButton(to, link.spotify_playlist_id, link.tracks), play = btn && btn.url;
       // A link made on this device holds a real Spotify run (ADR 0025), so it isn't labelled.
       // The made-up link (code=sample) still is: its songs and matches are invented.
       var notice = !link.local && link.sample
@@ -99,9 +99,12 @@
       // R3: X counts exact and close, counted from the rows so the headline can't disagree with them.
       view.innerHTML = notice +
         R.header({ name: link.name, appleName: link.appleName, owner: link.owner, from: link.from, artwork: link.artwork, playUrl: play,
+          playLabel: btn && btn.label, playId: btn && btn.id,
           extra: '<p class="muted" id="match-headline">' + esc(R.headline(link.tracks, to)) + "</p>",
           // ADR 0038: Apple Music and YouTube Music links are a button per song, not a playlist.
-          after: play ? '<p class="small muted pl-sub">Nothing is ever added to your library.</p>'
+          after: play && to === "youtube" ? '<p class="small muted pl-sub" id="dest-hint">Play all opens the matched songs as one YouTube playlist. ' +
+              "Nothing is ever added to your library.</p>"
+            : play ? '<p class="small muted pl-sub">Nothing is ever added to your library.</p>'
             : to !== "spotify" ? '<p class="small muted pl-sub" id="dest-hint">Tap a song to ' + (to === "youtube" ? "find it on YouTube Music" : "open it in Apple Music") +
               ". Nothing is ever added to your library.</p>" : "" }) +
         '<div class="card">' + R.list(link.tracks, to) + "</div>";

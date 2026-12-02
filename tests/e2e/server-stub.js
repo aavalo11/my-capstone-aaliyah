@@ -46,8 +46,11 @@ async function stubServer(ctx) {
     const r = JSON.parse(JSON.stringify(report));
     r.from = from; r.to = to;
     if (to !== "spotify") r.tracks = r.tracks.map((t) => ({ ...t, spotify: null, near: null,
-      tier: to === "youtube" ? "search" : t.tier,
-      dest: to === "youtube" ? { id: null, title: t.title, artists: t.artist, url: "https://music.youtube.com/search?q=" + encodeURIComponent(t.title + " " + t.artist) }
+      // ADR 0039: every third matched song is "found" as a video; the rest keep a search button.
+      tier: to === "youtube" ? (t.tier !== "unmatched" && t.position % 3 === 0 ? "close" : "search") : t.tier,
+      dest: to === "youtube" ? (t.tier !== "unmatched" && t.position % 3 === 0
+          ? { id: "vid" + String(t.position).padStart(8, "0"), title: t.title, artists: t.artist, url: "https://music.youtube.com/watch?v=vid" + String(t.position).padStart(8, "0") }
+          : { id: null, title: t.title, artists: t.artist, url: "https://music.youtube.com/search?q=" + encodeURIComponent(t.title + " " + t.artist) })
         : t.tier === "unmatched" ? null : { id: "16578693" + t.position, title: t.title, artists: t.artist, url: "https://music.apple.com/us/song/16578693" + t.position } }));
     drafts.set(b.build_id, r);
     started.set(b.build_id, { at: Date.now(), total: r.tracks.length });

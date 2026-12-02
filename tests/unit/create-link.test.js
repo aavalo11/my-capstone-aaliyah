@@ -39,6 +39,7 @@ async function setup(opts = {}) {
   const appleCalls = [];
   const youtubeCalls = [];
   const itunesCalls = [];
+  const ytSearchCalls = [];
   db.now = () => clock;
   const deps = {
     userId: "userId" in opts ? opts.userId : USER,
@@ -59,6 +60,12 @@ async function setup(opts = {}) {
       if (opts.itunesFail) throw new itunes.ITunesError(503, "fake down");
       return (opts.itunesCatalog ?? []).filter((c) => c.name.toLowerCase() === title.toLowerCase());
     },
+    // ADR 0039: FAKE YouTube video search. TODO(W10): real data.
+    searchYouTube: async (title, artist) => {
+      ytSearchCalls.push(title + " / " + artist);
+      if (opts.ytSearchError && ytSearchCalls.length >= (opts.ytSearchErrorFrom ?? 1)) throw new youtube.YouTubeError(opts.ytSearchError);
+      return (opts.ytCatalog ?? []).filter((c) => c.name.toLowerCase() === title.toLowerCase());
+    },
     db,
     now: () => clock,
     sleep: async (ms) => { slept.push(ms); clock += ms; },
@@ -70,7 +77,7 @@ async function setup(opts = {}) {
   const match = (input = {}) => build.matchPlaylist({ link: LINK, build_id: BUILD, ...input }, deps);
   const publish = (input = {}) => build.publishLink({ build_id: BUILD, ...input }, deps);
   const search = (q) => build.searchSongs({ q }, deps);
-  return { build, apple, spotify, db, deps, run, match, publish, search, slept, logs, appleCalls, youtubeCalls, itunesCalls, playlist, advance: (ms) => { clock += ms; } };
+  return { build, apple, spotify, db, deps, run, match, publish, search, slept, logs, appleCalls, youtubeCalls, itunesCalls, ytSearchCalls, playlist, advance: (ms) => { clock += ms; } };
 }
 
 const noOutsideCalls = (s) => {
@@ -729,18 +736,63 @@ test("Spotify songs → Apple Music: each song read, searched on Apple, the frie
   assert.equal(saved.tracks[2].dest_url, null);
 });
 
-test("Apple Music → YouTube Music: no search at all, every song gets a YouTube Music search button", async () => {
+test("Apple Music → YouTube Music, nothing found: every song keeps a YouTube Music search button", async () => {
   const s = await setup();
   const out = await s.run({ to: "youtube" });
   assert.equal(out.http, 200, JSON.stringify(out.body));
   const { report } = out.body;
   assert.equal(report.total, 52);
-  assert.equal(report.matched, 52);
   assert.ok(report.tracks.every((t) => t.tier === "search" && t.dest.url.startsWith("https://music.youtube.com/search?q=")));
   assert.equal(report.tracks[1].dest.url, "https://music.youtube.com/search?q=Breathe%20Malcolm%20Todd");
+  // ADR 0039: only the first 25 songs are searched (100 quota units each).
+  assert.equal(s.ytSearchCalls.length, 25);
   assert.equal(s.spotify.calls.length, 0, "Spotify was called");
   assert.equal(s.itunesCalls.length, 0);
   assert.equal(s.db.links[0].destination, "youtube");
+});
+
+// Videos for the first three songs of the fixture: the right audio, a music video 20 s longer,
+// and a cover by someone else. Only the first passes R2.
+const ytVideos = (tracks) => [
+  { id: "abcdefghij1", name: tracks[0].title, artists: [{ name: tracks[0].primaryArtist }], duration_ms: tracks[0].durationMs + 1000, explicit: false,
+    url: "https://music.youtube.com/watch?v=abcdefghij1" },
+  { id: "abcdefghij2", name: tracks[1].title, artists: [{ name: tracks[1].primaryArtist }], duration_ms: tracks[1].durationMs + 20000, explicit: false,
+    url: "https://music.youtube.com/watch?v=abcdefghij2" },
+  { id: "abcdefghij3", name: tracks[2].title, artists: [{ name: "Someone Else" }], duration_ms: tracks[2].durationMs, explicit: false,
+    url: "https://music.youtube.com/watch?v=abcdefghij3" },
+];
+
+test("ADR 0039: a song is matched to a video only under R2; the rest keep their search button", async () => {
+  let s = await setup();
+  const songs = s.playlist.tracks.filter((t) => t.kind === "song");
+  s = await setup({ ytCatalog: ytVideos(songs) });
+  const out = await s.run({ to: "youtube" });
+  assert.equal(out.http, 200, JSON.stringify(out.body));
+  const byTitle = Object.fromEntries(out.body.report.tracks.map((t) => [t.title, t]));
+  assert.equal(byTitle[songs[0].title].tier, "close");
+  assert.deepEqual(byTitle[songs[0].title].dest, { id: "abcdefghij1", title: songs[0].title, artists: songs[0].primaryArtist, url: "https://music.youtube.com/watch?v=abcdefghij1" });
+  assert.equal(byTitle[songs[1].title].tier, "search", "a music video 20 s longer isn't the recording");
+  assert.equal(byTitle[songs[2].title].tier, "search", "a cover by someone else isn't the recording");
+  const saved = s.db.links[0].tracks.find((t) => t.source_title === songs[0].title);
+  assert.equal(saved.dest_id, "abcdefghij1");
+  assert.equal(saved.dest_url, "https://music.youtube.com/watch?v=abcdefghij1");
+});
+
+test("Negative: out of YouTube quota, or no key, stops searching and still makes the link with search buttons", async () => {
+  for (const kind of ["quota", "not-set-up"]) {
+    const s = await setup({ ytSearchError: kind, ytSearchErrorFrom: 1 });
+    const out = await s.run({ to: "youtube" });
+    assert.equal(out.http, 200, kind);
+    assert.ok(out.body.report.tracks.every((t) => t.tier === "search"), kind);
+    // At most the searches already started (5 at a time) were sent, not 25.
+    assert.ok(s.ytSearchCalls.length <= 5, kind + ": " + s.ytSearchCalls.length);
+    assert.ok(s.logs.some((l) => l.event === "youtube" && l.data.kind === kind), kind);
+    assert.equal(s.db.links.length, 1, kind);
+  }
+  // Any other YouTube failure on one song only costs that song its match.
+  const s = await setup({ ytSearchError: "youtube-failed", ytSearchErrorFrom: 1 });
+  assert.equal((await s.run({ to: "youtube" })).http, 200);
+  assert.equal(s.ytSearchCalls.length, 25);
 });
 
 test("YouTube → Spotify: the YouTube playlist is matched like an Apple one; no explicit flag means no explicit check", async () => {

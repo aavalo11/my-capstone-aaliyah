@@ -584,8 +584,8 @@ pulls against the 5-second goal, so it shows once.
 **S22.** As someone with a playlist in one music app, I want to pick which app my friend gets
 it in (Spotify, Apple Music or YouTube Music), so that it works whichever way round we are.
 
-Added 2026-12-02, at the founder's request. **Built** (ADR 0038); YouTube as a source waits on
-the `YOUTUBE_API_KEY` secret.
+Added 2026-12-02, at the founder's request. **Built** (ADR 0038; YouTube matching and Play all,
+ADR 0039).
 
 **Acceptance criteria**
 
@@ -594,8 +594,11 @@ the `YOUTUBE_API_KEY` secret.
 - [x] **Given** I copied songs from Spotify, **when** I send them to Apple Music, **then** my
   friend taps each song to open its Apple Music page, and a song Apple doesn't have says
   `Not found on Apple Music (US)`, with no Play in Spotify. *(D3; unit: Spotify songs → Apple Music)*
-- [x] **Given** I send a playlist to YouTube Music, **then** every song is a YouTube Music
-  search and the page says so, never "Matched". *(D4)*
+- [x] **Given** I send a playlist to YouTube Music, **then** the first 25 songs are matched to
+  their video under R2's close rule, the rest are labelled YouTube Music searches, the headline
+  counts only real matches, and **Play all on YouTube** plays the matched videos in order.
+  *(D4; unit: ADR 0039 tests)* **Given** the day's YouTube quota is gone, **then** the link is
+  still made, with search buttons. *(unit: Negative quota)*
 - [x] **Given** I made a link to Apple Music or YouTube Music, **then** Playlists says where it
   goes, and Edit songs can take songs out but not search Spotify. *(D5, D6)*
 - [x] **Negative — Given** I paste a Spotify playlist link, **then** I'm told how to copy its

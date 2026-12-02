@@ -97,11 +97,14 @@
       }
       // Apple Music's version is shown only when it's written differently, like Spotify's (ADR 0016).
       var other = to === "apple" && t.dest.title && t.dest.title !== t.title;
+      // ADR 0039: a YouTube Music song is either its matched video or, labelled, a search.
+      var search = to === "youtube" && t.tier !== "close";
       return '<li class="song" data-tier="' + esc(t.tier) + '"><a class="row song-link" href="' + esc(u) +
         '" target="_blank" rel="noopener" aria-label="' + esc(t.title) + ", " + esc(t.artist) +
-        (to === "youtube" ? ", search YouTube Music" : ", open in Apple Music") + '">' +
+        (search ? ", search YouTube Music" : to === "youtube" ? ", play on YouTube Music" : ", open in Apple Music") + '">' +
         cover(t.artwork, "row-art") + '<div class="grow">' + head +
         (other ? '<div class="small muted" data-dest-version style="margin-top:4px">On Apple Music: ' + esc(t.dest.title) + " · " + esc(t.dest.artists) + "</div>" : "") +
+        (search ? '<div class="small muted" data-search style="margin-top:4px">Opens a YouTube Music search</div>' : "") +
         "</div>" + len + "</a></li>";
     }
     if (t.tier === "unmatched" || !t.spotify) {
@@ -136,8 +139,28 @@
   // R3's headline, per destination (ADR 0038). YouTube Music isn't matched, only searched, so it
   // says so instead of claiming every song matched.
   function headline(tracks, to) {
-    if (to === "youtube") return total(tracks) + (total(tracks) === 1 ? " song" : " songs") + " · each opens a YouTube Music search";
+    if (to === "youtube") {
+      var n = total(tracks), m = matched(tracks, to);
+      if (m === 0) return n + (n === 1 ? " song" : " songs") + " · each opens a YouTube Music search";
+      return "Matched " + m + " of " + n + (m < n ? " · the rest open a YouTube Music search" : "");
+    }
     return "Matched " + matched(tracks, to) + " of " + total(tracks);
+  }
+
+  // ADR 0039: the matched videos as one YouTube playlist, in order. YouTube's watch_videos link
+  // takes up to 50 video ids and plays them as a list; nothing is saved to anyone's account.
+  function youtubePlayAll(tracks) {
+    var ids = tracks.filter(function (t) { return t.tier === "close" && t.dest && /^[A-Za-z0-9_-]{11}$/.test(t.dest.id || "") && destUrl(t, "youtube"); })
+      .map(function (t) { return t.dest.id; }).slice(0, 50);
+    return ids.length ? "https://www.youtube.com/watch_videos?video_ids=" + ids.join(",") : null;
+  }
+
+  // The big button on a playlist page: Spotify's playlist, or YouTube's Play all. Apple Music
+  // links have none (ADR 0038). Returns { url, label, id } or null.
+  function playButton(to, spotifyPlaylistId, tracks) {
+    if (!to || to === "spotify") { var u = playlistUrl(spotifyPlaylistId); return u ? { url: u, label: "Play in Spotify", id: "play-spotify" } : null; }
+    if (to === "youtube") { var y = youtubePlayAll(tracks || []); return y ? { url: y, label: "Play all on YouTube", id: "play-all" } : null; }
+    return null;
   }
 
   // ADR 0025: the top of a playlist page. p is { name, appleName, owner, from, artwork, playUrl, share, extra, after }.
@@ -151,8 +174,8 @@
       (p.owner ? '<p class="small muted pl-sub" id="pl-owner">Made by ' + esc(p.owner) + " on " + esc(appName(p.from || "apple")) + "</p>" : "") +
       (p.extra || "") +
       (p.playUrl || p.share ? '<div class="pl-actions">' +
-        (p.playUrl ? '<a class="btn pl-play" href="' + esc(p.playUrl) + '" target="_blank" rel="noopener" id="play-spotify">' +
-          '<span aria-hidden="true">▶</span>&nbsp;Play in Spotify</a>' : "") +
+        (p.playUrl ? '<a class="btn pl-play" href="' + esc(p.playUrl) + '" target="_blank" rel="noopener" id="' + esc(p.playId || "play-spotify") + '">' +
+          '<span aria-hidden="true">▶</span>&nbsp;' + esc(p.playLabel || "Play in Spotify") + "</a>" : "") +
         (p.share ? '<button class="btn quiet pl-share" type="button" id="share-link">' +
           '<span aria-hidden="true">↗</span>&nbsp;Share</button>' : "") + "</div>" : "") +
       (p.after || "") + "</div></header>";
@@ -162,7 +185,9 @@
   // Sent to Apple Music or YouTube Music (ADR 0038), a song counts when it has its button there.
   function matched(tracks, to) {
     return tracks.filter(function (t) {
-      return t.tier !== "unmatched" && t.tier !== "added" && (to && to !== "spotify" ? !!destUrl(t, to) : !!t.spotify);
+      // YouTube Music counts only songs matched to a video, not search buttons (ADR 0039).
+      return t.tier !== "unmatched" && t.tier !== "added" && (to === "youtube" ? t.tier === "close" && !!destUrl(t, to)
+        : to && to !== "spotify" ? !!destUrl(t, to) : !!t.spotify);
     }).length;
   }
   function total(tracks) {
@@ -189,5 +214,5 @@
     return /^[A-Za-z0-9]{22}$/.test(spotifyPlaylistId || "") ? "https://open.spotify.com/playlist/" + spotifyPlaylistId : null;
   }
 
-  window.CrossfadeReport = { esc: esc, row: row, list: list, headline: headline, appName: appName, destUrl: destUrl, header: header, cover: cover, playlistCover: playlistCover, sameName: sameName, time: time, matched: matched, total: total, fromRows: fromRows, searchUrl: searchUrl, songUrl: songUrl, playlistUrl: playlistUrl };
+  window.CrossfadeReport = { esc: esc, row: row, list: list, headline: headline, appName: appName, youtubePlayAll: youtubePlayAll, playButton: playButton, destUrl: destUrl, header: header, cover: cover, playlistCover: playlistCover, sameName: sameName, time: time, matched: matched, total: total, fromRows: fromRows, searchUrl: searchUrl, songUrl: songUrl, playlistUrl: playlistUrl };
 })();

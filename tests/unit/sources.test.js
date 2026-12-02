@@ -73,6 +73,12 @@ test("YouTube Music search button and ISO lengths", async () => {
   assert.equal(isoDurationMs(""), null);
 });
 
+test("YouTube search titles lose their HTML entities", async () => {
+  const { unescapeHtml } = await import("../../supabase/functions/create-link/youtube.ts");
+  assert.equal(unescapeHtml("Don&#39;t Stop &amp; Go &quot;Live&quot; &#x1F3B5;"), "Don't Stop & Go \"Live\" 🎵");
+  assert.equal(unescapeHtml("&bogus; &#0;"), "&bogus; &#0;");
+});
+
 test("iTunes results: songs on music.apple.com only, artists split for R2, tracking dropped", async () => {
   const { toCandidate, splitArtists } = await load();
   assert.deepEqual(splitArtists("SZA & Kendrick Lamar"), [{ name: "SZA" }, { name: "Kendrick Lamar" }]);

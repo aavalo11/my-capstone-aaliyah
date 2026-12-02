@@ -777,7 +777,8 @@
         var note = off ? "Left out" : t.tier === "added" ? "Added" : t.tier === "unmatched" || !toSpotify && !R.destUrl(t, to)
             ? "Not found on " + esc(app) + " (US)" + (toSpotify && t.near ? " · Spotify has " + esc(t.near.title) : "")
           : toSpotify && t.spotify && t.spotify.title !== t.title ? "On Spotify: " + esc(t.spotify.title) + " · " + esc(t.spotify.artists)
-          : to === "apple" && t.dest && t.dest.title !== t.title ? "On Apple Music: " + esc(t.dest.title) + " · " + esc(t.dest.artists) : "";
+          : to === "apple" && t.dest && t.dest.title !== t.title ? "On Apple Music: " + esc(t.dest.title) + " · " + esc(t.dest.artists)
+          : to === "youtube" && t.tier !== "close" ? "Not matched · opens a YouTube Music search" : "";
         return songRow(t, 'data-toggle="' + esc(t.position) + '"', off ? "Put back" : "Remove", note, off);
       }).join("");
       var addedRows = added.map(function (s, i) {
@@ -917,10 +918,11 @@
     var url = recipientUrl(link.code);
     var report = link.report;
     var to = (report && report.to) || "spotify";
-    var play = report && to === "spotify" ? window.CrossfadeReport.playlistUrl(report.spotify_playlist_id) : null;
+    var btn = report ? window.CrossfadeReport.playButton(to, report.spotify_playlist_id, report.tracks) : null, play = btn && btn.url;
     var hasSongs = !!(report && report.tracks.length);
     view.innerHTML = '<a class="back" href="#/playlists">‹ Playlists</a>' +
       window.CrossfadeReport.header({ name: link.title, appleName: report && report.name, owner: report && report.owner, from: report && report.from, artwork: report && report.artwork, playUrl: play,
+        playLabel: btn && btn.label, playId: btn && btn.id,
         share: true, extra: hasSongs ? reportSummary(report) : "",
         // Links saved online (ADR 0029) open anywhere. Older ones lived only in this browser (ADR 0010).
         after: '<p class="small muted pl-sub" id="share-msg" role="status">' + (link.server ? "" :

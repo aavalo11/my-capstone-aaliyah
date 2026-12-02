@@ -15,7 +15,7 @@ import { AppleError, MAX_TRACKS, type ApplePlaylist, type AppleTrack } from "./a
 import { pickClose, type SpotifyCandidate } from "./match.ts";
 import { SpotifyError, type SpotifyCandidateRaw, type SpotifyPort } from "./spotify.ts";
 import { ITunesError, type AppleCandidate } from "./itunes.ts";
-import { YouTubeError } from "./youtube.ts";
+import { YouTubeError, type YouTubeCandidate } from "./youtube.ts";
 import { SERVICE_NAME, SourceError, parseDestination, parseSource, youtubeSearchUrl, type Service, type Source } from "./sources.ts";
 
 export const RATE_LIMIT = 20; // builds per account per rolling hour (R6)
@@ -25,6 +25,8 @@ export const DAILY_LINKS = 10; // links per account per rolling day (ADR 0019)
 export const DRAFT_TTL_MS = HOUR_MS; // a draft older than this can't be published (ADR 0029)
 export const MAX_ADDED = 50; // songs the sender can add to one draft
 export const SEARCHES_AT_ONCE = 5; // architecture §2, "Speed"
+// ADR 0039: a YouTube search is 100 of the 10,000 daily units, so one link searches at most 25.
+export const YOUTUBE_SEARCHES_PER_LINK = 25;
 export const GIVE_UP_AFTER_MS = 120_000; // a retry wait that would pass this fails instead
 export const NAME_MAX = 100; // code points (architecture §5)
 
@@ -113,6 +115,7 @@ export type Deps = {
   readApple(link: string): Promise<ApplePlaylist>;
   readYouTube(listId: string): Promise<ApplePlaylist>; // ADR 0038, same shape as Apple's
   searchApple(title: string, artist: string): Promise<AppleCandidate[]>;
+  searchYouTube(title: string, artist: string): Promise<YouTubeCandidate[]>; // ADR 0039
   connectSpotify(): Promise<SpotifyPort>;
   db: Db;
   now(): number;
@@ -272,9 +275,30 @@ export async function matchPlaylist(input: { link?: unknown; build_id?: unknown;
   const results: Matched[] = new Array(total);
   let done = 0;
   try {
-    await pool(playlist.tracks, to === "youtube" ? total || 1 : SEARCHES_AT_ONCE, async (t, i) => {
+    // ADR 0039: YouTube searches stop for the rest of the link at the cap, without a key, or
+    // once the day's quota is gone; those songs keep their search button.
+    let ytSearches = 0, ytOff = false;
+    const ytButton = (t: AppleTrack): Matched =>
+      ({ tier: "search", dest: { id: null, title: t.title, artists: t.artistName, url: youtubeSearchUrl(t.title, t.primaryArtist) } });
+    await pool(playlist.tracks, SEARCHES_AT_ONCE, async (t, i) => {
       if (to === "youtube") {
-        results[i] = { tier: "search", dest: { id: null, title: t.title, artists: t.artistName, url: youtubeSearchUrl(t.title, t.primaryArtist) } };
+        if (t.kind !== "song" || ytOff || ytSearches >= YOUTUBE_SEARCHES_PER_LINK) {
+          results[i] = ytButton(t);
+        } else {
+          ytSearches++;
+          let found: YouTubeCandidate[] | null = null;
+          try {
+            found = await deps.searchYouTube(t.title, t.primaryArtist);
+          } catch (e) {
+            if (!(e instanceof YouTubeError)) throw e;
+            if (e.kind === "quota" || e.kind === "not-set-up") ytOff = true;
+            deps.log("youtube", { step: "search", kind: e.kind, detail: e.detail });
+          }
+          // A video doesn't say it's explicit, so R2's explicit check is skipped (ADR 0038).
+          const r = found ? pickClose({ ...t, explicit: null }, found) : null;
+          const c = r && r.tier === "close" ? r.candidate as YouTubeCandidate : null;
+          results[i] = c ? { tier: "close", dest: { id: c.id, title: c.name, artists: c.artists.map((a) => a.name).join(", "), url: c.url } } : ytButton(t);
+        }
       } else if (t.kind !== "song") {
         results[i] = pickClose(t, []); // a music video: unmatched, no search
       } else if (to === "spotify") {

@@ -11,7 +11,7 @@
 import { fetchPlaylist } from "./apple.ts";
 import { connectSpotify } from "./spotify.ts";
 import { searchITunes } from "./itunes.ts";
-import { readYouTube } from "./youtube.ts";
+import { readYouTube, searchYouTube } from "./youtube.ts";
 import type { Service } from "./sources.ts";
 import { randomCode, type BuildStatus, type Db, type Deps, type Draft, type SavedLink } from "./build.ts";
 
@@ -145,6 +145,7 @@ export function realDeps(userId: string | null): Deps {
     readApple: (url) => fetchPlaylist(url),
     readYouTube: (listId) => readYouTube(listId, env("YOUTUBE_API_KEY")),
     searchApple: (title, artist) => searchITunes(title, artist),
+    searchYouTube: (title, artist) => searchYouTube(title, artist, env("YOUTUBE_API_KEY")),
     connectSpotify: () => connectSpotify({
       clientId: env("SPOTIFY_CLIENT_ID"), clientSecret: env("SPOTIFY_CLIENT_SECRET"), refreshToken: env("SPOTIFY_REFRESH_TOKEN"),
     }),
