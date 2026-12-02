@@ -150,7 +150,7 @@ async function stubServer(ctx) {
   });
   await friendFn("my_friends", (route, b, t) => json(route, 200, {
     me: me(route) ? card(t) : null,
-    friends: FRIENDSHIPS.filter((f) => f.status === "accepted" && (f.from === t || f.to === t)).map((f) => card(f.from === t ? f.to : f.from)),
+    friends: FRIENDSHIPS.filter((f) => f.status === "accepted" && (f.from === t || f.to === t)).map((f) => ({ ...card(f.from === t ? f.to : f.from), since: f.since })),
     incoming: FRIENDSHIPS.filter((f) => f.status === "pending" && f.to === t).map((f) => card(f.from)),
     outgoing: FRIENDSHIPS.filter((f) => f.status === "pending" && f.from === t).map((f) => card(f.to)),
   }));
@@ -160,14 +160,14 @@ async function stubServer(ctx) {
     if (!them) return reason(route, 404, "not-found");
     if (them[0] === t) return reason(route, 400, "self");
     const f = pair(t, them[0]);
-    if (f && f.status === "pending" && f.from === them[0]) { f.status = "accepted"; return json(route, 200, "friend"); }
+    if (f && f.status === "pending" && f.from === them[0]) { f.status = "accepted"; f.since = new Date().toISOString(); return json(route, 200, "friend"); }
     if (!f) FRIENDSHIPS.push({ from: t, to: them[0], status: "pending" });
     return json(route, 200, relation(t, them[0]));
   });
   await friendFn("answer_friend", (route, b, t) => {
     const them = tokenOf(b.p_username); const f = them && FRIENDSHIPS.find((x) => x.from === them[0] && x.to === t && x.status === "pending");
     if (!f) return json(route, 200, false);
-    if (b.p_accept) f.status = "accepted"; else FRIENDSHIPS.splice(FRIENDSHIPS.indexOf(f), 1);
+    if (b.p_accept) { f.status = "accepted"; f.since = new Date().toISOString(); } else FRIENDSHIPS.splice(FRIENDSHIPS.indexOf(f), 1);
     return json(route, 200, true);
   });
   await friendFn("remove_friend", (route, b, t) => {
@@ -175,6 +175,17 @@ async function stubServer(ctx) {
     if (!f || (f.status === "pending" && f.from !== t)) return json(route, 200, false);
     FRIENDSHIPS.splice(FRIENDSHIPS.indexOf(f), 1);
     return json(route, 200, true);
+  });
+  // ADR 0037: playlists and "since" only between friends (or for yourself).
+  await friendFn("friend_profile", (route, b, t) => {
+    const them = tokenOf(b.p_username);
+    if (!them) return json(route, 200, null);
+    const rel = them[0] === t ? "self" : relation(t, them[0]);
+    const f = rel === "friend" ? pair(t, them[0]) : null;
+    const theirs = [...links.values()].filter((l) => l.owner_token === them[0] && !l.deleted).reverse();
+    return json(route, 200, { ...card(them[0]), bio: them[1].bio || "", relation: rel, since: f ? f.since : null,
+      playlists: rel === "friend" || rel === "self" ? theirs.map((l) => ({ code: l.code, title: l.title, apple_name: l.apple_name, owner: l.owner,
+        artwork_url: l.artwork_url, track_count: l.tracks.length, matched_count: l.matched_count, created_at: l.created_at })) : null });
   });
   await friendFn("send_link", (route, b, t) => {
     const l = links.get(b.p_code);
@@ -197,7 +208,7 @@ async function stubServer(ctx) {
 const PEOPLE = new Map(); // session token → { username, display_name }
 const FRIENDSHIPS = [];    // { from, to, status: "pending" | "accepted" } (tokens)
 const SHARES = [];         // { code, from, to, at }
-function setPerson(token, username, display_name) { PEOPLE.set(token, { username, display_name: display_name || "" }); }
+function setPerson(token, username, display_name, bio) { PEOPLE.set(token, { username, display_name: display_name || "", bio: bio || "" }); }
 
 // After tapping Create link: wait for the match, then tap Create playlist (unless a field
 // error or a build error stopped it), then wait for the link or an error.

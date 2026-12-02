@@ -61,6 +61,8 @@
     addFriend: function (token, username) { return rpc("add_friend", { p_username: username }, token); },
     answerFriend: function (token, username, accept) { return rpc("answer_friend", { p_username: username, p_accept: accept }, token); },
     removeFriend: function (token, username) { return rpc("remove_friend", { p_username: username }, token); },
+    // ADR 0037: a person's profile; their playlists and "friends since" only between friends.
+    friendProfile: function (token, username) { return rpc("friend_profile", { p_username: username }, token); },
     sendLink: function (token, code, usernames) { return rpc("send_link", { p_code: code, p_usernames: usernames }, token); },
     sharedWithMe: function (token) { return rpc("shared_with_me", {}, token); },
     publish: function (token, buildId, title, remove, add) {

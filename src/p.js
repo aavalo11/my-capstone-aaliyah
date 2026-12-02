@@ -76,7 +76,8 @@
       var R = window.CrossfadeReport;
       // Remember a friend's link for Playlists, marked "Sent to you" (ADR 0018, 0034). Your own
       // links aren't. If this browser won't save, the page still shows the playlist.
-      if (!link.local && !link.own && !DEMO) {
+      // Opened from a friend's profile (ADR 0037): they didn't send it, so it isn't "Sent to you".
+      if (!link.local && !link.own && !DEMO && params.get("from") !== "profile") {
         try { window.CrossfadeReceived.add({ code: CODE, title: link.name, track_count: link.tracks.length, matched: R.matched(link.tracks), sample: !!link.sample,
           artwork: link.artwork || null, owner: link.owner || null, apple_name: link.appleName || null, sender: link.sender || null }); }
         catch (e) { /* nothing to show: the playlist is what the friend came for */ }

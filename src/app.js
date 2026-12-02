@@ -932,12 +932,27 @@
     return (err && FRIEND_ERRORS[err.reason]) || "Couldn't reach Crossfade. Nothing changed. Try again.";
   }
 
-  function personRow(p, actions) {
+  // ADR 0037: "Friends for 3 days", from when the request was accepted.
+  function friendsFor(since) {
+    var days = Math.floor((Date.now() - new Date(since).getTime()) / 86400000);
+    if (!(days >= 0)) return "";
+    if (days === 0) return "today";
+    if (days < 14) return days + (days === 1 ? " day" : " days");
+    if (days < 61) return Math.floor(days / 7) + " weeks";
+    if (days < 730) return Math.floor(days / 30.4) + " months";
+    return Math.floor(days / 365.25) + " years";
+  }
+  function friendsLine(since) {
+    var span = friendsFor(since);
+    return span ? (span === "today" ? "Friends since today" : "Friends for " + span) : "";
+  }
+
+  function personRow(p, actions, extra) {
     var name = p.display_name || p.username;
     return '<li class="row person-row" data-username="' + esc(p.username) + '">' +
       avatar({ name: name, avatar_url: p.avatar_url }, "avatar person-avatar") +
-      '<div class="grow"><a class="title" href="/u/' + esc(encodeURIComponent(p.username)) + '">' + esc(name) + "</a>" +
-      '<div class="small muted">@' + esc(p.username) + "</div></div>" +
+      '<div class="grow"><a class="title" href="#/friends/' + esc(encodeURIComponent(p.username)) + '">' + esc(name) + "</a>" +
+      '<div class="small muted">@' + esc(p.username) + (extra ? " · " + esc(extra) : "") + "</div></div>" +
       '<div class="link-actions">' + actions + "</div></li>";
   }
   var pill = function (act, label, cls) { return '<button class="pill' + (cls ? " " + cls : "") + '" type="button" data-act="' + act + '">' + label + "</button>"; };
@@ -989,7 +1004,9 @@
         '<a class="btn" href="#/account">Pick a username</a>') + "</div>";
       return;
     }
-    var list = function (rows, actions) { return '<div class="card"><ul class="list">' + rows.map(function (p) { return personRow(p, actions(p)); }).join("") + "</ul></div>"; };
+    var list = function (rows, actions, extra) {
+      return '<div class="card"><ul class="list">' + rows.map(function (p) { return personRow(p, actions(p), extra && extra(p)); }).join("") + "</ul></div>";
+    };
     var html = (notice ? '<div class="notice" role="status" id="friends-msg">' + esc(notice) + "</div>" : '<div id="friends-msg" role="status"></div>') +
       '<form class="card people-search" id="people-search" novalidate role="search">' +
         '<label for="people-q">Find people on Crossfade</label>' +
@@ -1005,7 +1022,7 @@
     html += '<h2>Your friends</h2><div id="friend-list">' + (d.friends.length ? list(d.friends, function (p) {
       return removing === p.username ? '<span class="small">Remove?</span>' + pill("confirm-remove", "Remove", "warn") + pill("cancel-remove", "Cancel")
         : pill("remove", "Remove", "warn");
-    }) : '<div class="card" id="friends-empty">' + stateBlock("No friends yet",
+    }, function (p) { return p.since ? friendsLine(p.since) : ""; }) : '<div class="card" id="friends-empty">' + stateBlock("No friends yet",
         "Search for someone above, or tell them your username: @" + d.me.username + ".") + "</div>") + "</div>";
     if (d.outgoing.length) {
       html += '<h2>Requests you sent</h2><div id="friend-outgoing">' + list(d.outgoing, function () { return pill("cancel-request", "Cancel"); }) + "</div>";
@@ -1064,6 +1081,75 @@
     }, function (err) {
       out.innerHTML = '<div class="field-error" role="alert">' + esc(friendError(err)) + "</div>";
     });
+  }
+
+  // ---------- a person's profile (ADR 0037): #/friends/<username> ----------
+  function renderFriendProfile(username) {
+    var back = '<a class="back" href="#/friends">‹ Friends</a>';
+    view.innerHTML = back + '<div id="friend-profile">' + stateBlock("Loading…", "") + "</div>";
+    if (!window.CrossfadeAuth.user()) { renderFriends(); return; }
+    var box = document.getElementById("friend-profile");
+    window.CrossfadeServer.friendProfile(window.CrossfadeAuth.token(), username).then(function (p) {
+      if (document.getElementById("friend-profile") !== box) return;
+      if (!p) {
+        box.innerHTML = '<div class="card" id="friend-missing">' + stateBlock("No one has that username",
+          "They may have changed it. Search for them on Friends.", '<a class="btn quiet" href="#/friends">Find friends</a>') + "</div>";
+        return;
+      }
+      drawFriendProfile(box, p);
+    }, function (err) {
+      box.innerHTML = '<div class="card" id="friend-profile-error">' + stateBlock("Couldn't load this profile", friendError(err),
+        '<button class="btn quiet" type="button" id="profile-retry">Try again</button>') + "</div>";
+      document.getElementById("profile-retry").onclick = function () { renderFriendProfile(username); };
+    });
+  }
+
+  function drawFriendProfile(box, p) {
+    var name = p.display_name || p.username;
+    var friend = p.relation === "friend", self = p.relation === "self";
+    var since = friend && p.since ? '<div class="friend-since" id="friend-since">Friends since ' + esc(formatDate(p.since)) +
+      (friendsFor(p.since) && friendsFor(p.since) !== "today" ? " · " + esc(friendsFor(p.since)) : "") + "</div>" : "";
+    var action = self ? '<span class="pill">This is you</span>' : (RELATION_ACTION[p.relation] || RELATION_ACTION.none);
+    var html = '<div class="card friend-head person-row" data-username="' + esc(p.username) + '">' +
+      avatar({ name: name, avatar_url: p.avatar_url }, "avatar big-avatar") +
+      '<div class="grow"><h1 id="friend-name">' + esc(name) + "</h1>" +
+      '<div class="muted">@' + esc(p.username) + "</div>" + since +
+      (p.bio ? '<p id="friend-bio">' + esc(p.bio) + "</p>" : "") +
+      '<div class="link-actions">' + action + "</div></div></div>" +
+      '<div id="friend-msg" role="status"></div>';
+    html += "<h2>" + (self ? "Your playlists" : "Their playlists") + "</h2>";
+    if (!Array.isArray(p.playlists)) {
+      html += '<div class="card" id="friend-locked">' + stateBlock("Their playlists show once you're friends",
+        p.relation === "requested" ? "You've asked. They'll show here once @" + p.username + " says yes."
+          : p.relation === "incoming" ? "@" + p.username + " asked to be friends. Accept to see their playlists."
+          : "Add @" + p.username + " as a friend, and their playlists show here once they say yes.") + "</div>";
+    } else if (!p.playlists.length) {
+      html += '<div class="card" id="friend-no-playlists">' + stateBlock("No playlists yet",
+        self ? "Links you make on Create show here for your friends." : "@" + p.username + " hasn't made a Crossfade link yet.") + "</div>";
+    } else {
+      // Tapping one opens its songs on the friend page. from=profile: not "Sent to you" (they didn't).
+      html += '<div class="card"><ul class="list" id="friend-playlists">' + p.playlists.map(function (l) {
+        return '<li class="row pl-row friend-pl" data-code="' + esc(l.code) + '">' +
+          window.CrossfadeReport.playlistCover({ artwork: l.artwork_url, title: l.title, appleName: l.apple_name }, "row-art") +
+          '<div class="grow"><a class="title" href="' + esc(recipientUrl(l.code) + "&from=profile") + '">' + esc(l.title) + "</a>" +
+          '<div class="small muted">' + esc(l.track_count) + " songs · Made " + esc(formatDate(l.created_at)) + "</div></div></li>";
+      }).join("") + "</ul></div>";
+    }
+    box.innerHTML = html;
+    // Add friend / Accept from here, then show the profile as it is now.
+    box.onclick = function (e) {
+      var btn = e.target.closest("[data-act]");
+      if (!btn || btn.disabled) return;
+      btn.disabled = true;
+      var S = window.CrossfadeServer, t = window.CrossfadeAuth.token(), act = btn.getAttribute("data-act");
+      (act === "accept" ? S.answerFriend(t, p.username, true) : S.addFriend(t, p.username)).then(function () {
+        renderFriendProfile(p.username);
+      }, function (err) {
+        btn.disabled = false;
+        var msg = document.getElementById("friend-msg");
+        if (msg) { msg.className = "notice error"; msg.textContent = friendError(err); }
+      });
+    };
   }
 
   // ADR 0036: send one of your links to friends. They find it in Playlists, on any device.
@@ -1399,6 +1485,7 @@
     else if (page === "account") renderAccount();
     else if (page === "create") renderCreate();
     else if (page === "links" && parts[1]) renderLink(parts[1]);
+    else if (page === "friends" && parts[1]) renderFriendProfile(decodeURIComponent(parts[1]));
     else if (page === "friends") renderFriends();
     else if (page === "settings") {
       renderSettings();

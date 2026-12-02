@@ -1,7 +1,7 @@
 # Lab 3 Backlog — Crossfade
 
 **Status:** draft. Research closed at two interviews (W01, W02; ADR 0033): the evidence for S7 is split.
-**Last updated:** 2026-12-02. S13 rewritten and built (Friends, ADR 0036); S17 reworded for one Playlists list (ADR 0034); S21 (welcome
+**Last updated:** 2026-12-02. S13 rewritten and built (Friends, ADR 0036; friend profiles, ADR 0037); S17 reworded for one Playlists list (ADR 0034); S21 (welcome
 screen, ADR 0035) added to the holding pen. Before that, 2026-11-19: S7 AC 4 allows a labelled near-version link (ADR 0026); S19
 (sender edits a sent playlist) and S20 (playlist page with cover and owner, ADR 0025) added to
 the holding pen. Before that, 2026-11-05: S16 (search Spotify to build a playlist) added to the holding
@@ -366,9 +366,15 @@ OAuth (ADR 0006) and is dropped; see the note under Evidence. **Built.**
 - [x] **Negative — Given** Crossfade's database refuses or can't be reached, **when** I add,
   accept or remove someone, **then** I see `Couldn't reach Crossfade. Nothing changed.` and
   can tap again; if Friends can't load, I get Try again. *(F7f)* Remove asks first. *(F7)*
-- Database rules (only friends receive a link, only your own link can be sent, no direct
-  table reads, no search signed out) are checked against the migration in PGlite, not in
-  the repo's test suite yet.
+- [x] **Given** a friend, **when** I tap them, **then** I see their profile, `Friends since
+  <date>` with how long, and the playlists they made; tapping one opens its songs, and it
+  isn't filed as `Sent to you`. My Friends list says how long for each friend. *(F9, ADR 0037)*
+- [x] **Negative — Given** someone who isn't my friend, **when** I open their profile,
+  **then** I see it with Add friend but never their playlists (the server doesn't send them).
+  An unknown username or a failed load each say so. *(F9b, F9f)*
+- Database rules (only friends receive a link or see someone's playlists, only your own link
+  can be sent, no direct table reads, no search signed out) are checked against the
+  migrations in PGlite, not in the repo's test suite yet.
 
 **Evidence.** **NONE.** Founder request. W02 shared playlists with a friend on another app
 but said nothing about finding people inside an app. The dropped taste-match version needed

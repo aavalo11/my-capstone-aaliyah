@@ -62,7 +62,7 @@ const NEAR = SAMPLE.tracks.filter((t) => t.tier === "unmatched" && t.near).lengt
   // account without a username is asked to pick one first (friends.js checks the rest).
   await p.goto(BASE + "/#/friends"); await p.waitForSelector("#friends-username");
   const friends = txt(await p.textContent("#view"));
-  await p.goto(BASE + "/#/friends/jordan/playlists/0"); await p.waitForSelector("#friends-username");
+  await p.goto(BASE + "/#/friends/jordan/playlists/0"); await p.waitForSelector("#friend-missing"); // ADR 0037: no such person
   check("P5", friends.includes("Pick a username first") && !/Sample|match|Jordan/i.test(friends) && !(await p.$(".friend-card")),
     `"${friends}"`);
 

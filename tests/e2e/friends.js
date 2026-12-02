@@ -108,6 +108,46 @@ const txt = (s) => (s || "").replace(/\s+/g, " ").trim();
   check("F6f", !(await c.$(`#my-links [data-code="${code}"]`)), "deleted link gone from Charles's Playlists");
   links.get(code).deleted = false;
 
+  // F9 (ADR 0037): Charles's profile, seen by his friend Aaliyah: how long, his playlists, and
+  // tapping one opens its songs without filing it under "Sent to you".
+  setPerson(c.context().crossfadeToken, "charles_f", "Charles", "makes calendars");
+  await c.goto(BASE + "/#/create"); await c.fill("#title", "gym mix"); await c.fill("#link", URL1);
+  await c.click("#create-form button[type=submit]"); await finishBuild(c);
+  const cCode = (await c.textContent("#made-url")).match(/code=(\w+)/)[1];
+  await friendsPage(a);
+  const listLine = txt(await a.textContent('#friend-list [data-username="charles_f"]'));
+  await a.click('#friend-list [data-username="charles_f"] a.title');
+  await a.waitForSelector("#friend-playlists");
+  const head = txt(await a.textContent(".friend-head"));
+  const pls = await a.$$eval("#friend-playlists .friend-pl", (r) => r.map((x) => x.dataset.code));
+  const navOn = await a.$$eval('.nav [aria-current="page"]', (x) => x.map((e) => e.textContent.trim()));
+  await a.click(`#friend-playlists [data-code="${cCode}"] a.title`); await a.waitForSelector("#tracks");
+  const opened = a.url();
+  await a.goto(BASE + "/#/playlists"); await a.reload(); await a.waitForSelector("#my-links .card");
+  const filed = !!(await a.$(`#my-links .received-row[data-code="${cCode}"]`));
+  check("F9", listLine.includes("Friends since today") && head.includes("Friends since") && head.includes("makes calendars") &&
+    JSON.stringify(pls) === JSON.stringify([cCode]) && JSON.stringify(navOn) === '["☺Friends"]' && opened.includes("from=profile") && !filed,
+    `list="${listLine}", head="${head}", playlists=${JSON.stringify(pls)}, nav=${JSON.stringify(navOn)}, opened ${opened.split("/").pop()}, filed as Sent to you=${filed}`);
+
+  // F9b: someone who isn't his friend sees his profile and Add friend, never his playlists.
+  const stranger = await account("casey", "Casey");
+  await stranger.goto(BASE + "/#/friends/charles_f"); await stranger.waitForSelector("#friend-locked");
+  const locked = txt(await stranger.textContent("#friend-locked"));
+  const leaked = await stranger.$("#friend-playlists");
+  await stranger.click('.friend-head [data-act="add"]'); await stranger.waitForSelector('.friend-head [data-state="requested"]');
+  const after = txt(await stranger.textContent("#friend-locked"));
+  check("F9b", locked.startsWith("Their playlists show once you're friends") && !leaked && after.includes("You've asked"),
+    `locked="${locked.slice(0, 45)}", playlists shown=${!!leaked}, after Add="${after.slice(0, 60)}"`);
+
+  // F9f: an unknown username, and a profile that won't load, each say so.
+  await stranger.goto(BASE + "/#/friends/nobody_here"); await stranger.waitForSelector("#friend-missing");
+  const missing = txt(await stranger.textContent("#friend-missing"));
+  await stranger.goto(BASE + "/?demo=error#/friends/charles_f"); await stranger.waitForSelector("#friend-profile-error");
+  const loadFail = txt(await stranger.textContent("#friend-profile-error"));
+  check("F9f", missing.startsWith("No one has that username") && loadFail.startsWith("Couldn't load this profile") && !!(await stranger.$("#profile-retry")),
+    `missing="${missing.slice(0, 30)}", error="${loadFail.slice(0, 30)}"`);
+  await stranger.context().close();
+
   // F7: Remove asks first; Cancel keeps the friend; Remove takes it off both sides.
   await friendsPage(c);
   await c.click('#friend-list [data-username="aaliyah"] [data-act="remove"]');

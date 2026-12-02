@@ -402,3 +402,11 @@ a.near:hover, a.near:focus-visible { text-decoration: underline; }
 .send-panel { margin-top: 12px; }
 .send-pick { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 0; cursor: pointer; }
 .send-pick input { width: 20px; height: 20px; flex: none; }
+/* ADR 0037: a person's profile inside the app. */
+.friend-head { display: flex; gap: 16px; align-items: flex-start; }
+.friend-head .big-avatar { flex: none; }
+.friend-head h1 { margin: 0; }
+.friend-since { margin-top: 6px; font-weight: 600; color: var(--good); }
+.friend-head p { margin: 8px 0 0; }
+.friend-head .link-actions { margin-top: 12px; }
+.friend-head button.pill { cursor: pointer; border: 0; font-family: inherit; }
