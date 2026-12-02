@@ -49,7 +49,16 @@
     // The signed-in sender only.
     myLinks: function (token) { return rpc("my_links", {}, token); },
     rename: function (token, code, title) { return rpc("rename_link", { p_code: code, p_title: title }, token); },
-    remove: function (token, code) { return rpc("delete_link", { p_code: code }, token); },
+    // ADR 0040: on the server, so the Spotify playlist goes too. { ok, spotifyRemoved }; ok is
+    // false when it isn't the caller's link or it was already deleted.
+    remove: function (token, code) {
+      return fn("delete-link", { code: code }, token).then(function (r) {
+        return { ok: !!(r && r.deleted), spotifyRemoved: r ? r.spotify_removed : null };
+      }, function (err) {
+        if (err && err.name === "not-found") return { ok: false, spotifyRemoved: null };
+        throw err;
+      });
+    },
     getBuild: function (token, id) { return rpc("get_build", { p_id: id }, token); },
     // to: "spotify" | "apple" | "youtube" (ADR 0038); the server defaults to Spotify.
     match: function (token, link, buildId, to) { return fn("match-playlist", { link: link, build_id: buildId, to: to || "spotify" }, token); },

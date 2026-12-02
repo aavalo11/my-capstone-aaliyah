@@ -71,6 +71,7 @@ export type Db = {
   // ADR 0032: a sent link and its rows, or null; then its rows swapped in one transaction.
   getLink(code: string): Promise<{ owner_id: string; destination: Service; spotify_playlist_id: string | null; deleted: boolean; tracks: SavedLink["tracks"] } | null>;
   replaceLinkTracks(code: string, tracks: SavedLink["tracks"], trackCount: number, matchedCount: number): Promise<void>;
+  markDeleted(code: string): Promise<void>; // ADR 0040: sets deleted_at, so the friend's page says removed
 };
 
 // "search": a YouTube Music button that opens its search; nothing was matched (ADR 0038).
@@ -150,6 +151,7 @@ export type LinkOutcome = Outcome<{ code: string | null; report: Report }>;
 export type SongResult = { id: string; title: string; artists: string; artwork: string | null; duration_ms: number | null; explicit: boolean };
 export type SearchOutcome = Outcome<{ songs: SongResult[] }>;
 export type EditOutcome = Outcome<{ code: string; tracks: SavedLink["tracks"] }>;
+export type DeleteOutcome = Outcome<{ deleted: true; spotify_removed: boolean | null }>;
 
 const fail = (http: number, error: string) => ({ http, body: { error } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -483,6 +485,49 @@ export async function publishLink(
   await progress("ok");
   deps.log("built", { build_id: buildId, matched: report.matched, added: added.length, removed: removed.size, ms: deps.now() - started });
   return { http: 200, body: { code, report, spotify_playlist_id: playlistId } };
+}
+
+// ---------- deleteLink: remove a sent link and its Spotify playlist (ADR 0040) ----------
+
+// The database first, so the friend's page says "removed" even if Spotify then fails; then
+// the playlist is unfollowed (Spotify's only delete). spotify_removed: true, false (still on
+// Spotify, logged to remove by hand), or null (an Apple Music or YouTube Music link has none).
+export async function deleteLink(input: { code?: unknown }, deps: Deps): Promise<DeleteOutcome> {
+  const started = deps.now();
+  const owner = deps.userId;
+  if (!owner) return fail(401, MSG.signIn);
+  if (typeof input.code !== "string" || !/^[A-Za-z0-9]{10}$/.test(input.code)) return fail(404, MSG.linkGone);
+  const code = input.code;
+
+  let link: Awaited<ReturnType<Db["getLink"]>>;
+  try {
+    link = await deps.db.getLink(code);
+  } catch (e) {
+    deps.log("db", { step: "delete-read", error: String(e) });
+    return fail(500, MSG.failed("Crossfade"));
+  }
+  if (!link || link.deleted || link.owner_id !== owner) return fail(404, MSG.linkGone);
+
+  try {
+    await deps.db.markDeleted(code);
+  } catch (e) {
+    deps.log("db", { step: "delete", error: String(e) });
+    return fail(500, MSG.failed("Crossfade"));
+  }
+
+  let removed: boolean | null = null;
+  if (link.destination === "spotify" && link.spotify_playlist_id) {
+    try {
+      const spotify = await deps.connectSpotify();
+      await withRetry(() => spotify.removePlaylist(link!.spotify_playlist_id!), deps, started);
+      removed = true;
+    } catch (e) {
+      removed = false;
+      deps.log("cleanup-failed", { code, spotify_playlist_id: link.spotify_playlist_id, ...spotifyInfo(e) }); // remove by hand
+    }
+  }
+  deps.log("deleted", { code, spotify_removed: removed, ms: deps.now() - started });
+  return { http: 200, body: { deleted: true, spotify_removed: removed } };
 }
 
 // ---------- editLink: change a link that's already been sent (ADR 0032) ----------

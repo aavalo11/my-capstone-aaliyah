@@ -1,5 +1,5 @@
 # Supabase CLI settings for deploying the Edge Functions (ADR 0029).
-# Deploy: npx supabase functions deploy match-playlist search-songs publish-link edit-link --remote=irzqwrznqvtjrrmkddzw
+# Deploy: npx supabase functions deploy match-playlist search-songs publish-link edit-link delete-link --remote=irzqwrznqvtjrrmkddzw
 project_id = "crossfade"
 
 # The gateway's own JWT check is off because a browser's CORS preflight (OPTIONS) carries no
@@ -15,4 +15,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.edit-link]
+verify_jwt = false
+
+[functions.delete-link]
 verify_jwt = false

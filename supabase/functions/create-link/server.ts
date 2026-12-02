@@ -118,6 +118,11 @@ export const realDb: Db = {
     await rest("rpc/replace_link_tracks", { method: "POST", body: JSON.stringify({
       p_code: code, p_tracks: tracks, p_track_count: trackCount, p_matched_count: matchedCount }) });
   },
+  // ADR 0040: only the Edge Function marks it, after checking the link is the caller's.
+  async markDeleted(code) {
+    await rest("links?code=eq." + q(code) + "&deleted_at=is.null", { method: "PATCH",
+      body: JSON.stringify({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() }) });
+  },
   // links, then link_tracks. If the tracks fail, the link row is deleted again, so a friend
   // never opens a link with no songs.
   async saveLink(link: SavedLink) {

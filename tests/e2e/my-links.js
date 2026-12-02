@@ -3,7 +3,7 @@
 //   node tests/e2e/my-links.js http://127.0.0.1:8000
 const { chromium } = require("playwright");
 const { signedIn, pastWelcome } = require("./signed-in");
-const { stubServer, finishBuild, settled } = require("./server-stub");
+const { stubServer, finishBuild, settled, calls, deleteFails } = require("./server-stub");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const APPLE = "https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D";
 const results = [];
@@ -65,7 +65,7 @@ async function friendSees(browser, code) {
 
   // M3 (negative): the database refusing Delete keeps the link, says so, and the friend still has it.
   await myLinks(laptop);
-  await laptop.route("**/rest/v1/rpc/delete_link", (r) => r.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await laptop.route("**/functions/v1/delete-link", (r) => r.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
   await laptop.click(`.link-row[data-code="${code}"] [data-delete]`);
   await laptop.click(`.link-row[data-code="${code}"] [data-confirm-delete]`);
   await settled(laptop);
@@ -73,7 +73,7 @@ async function friendSees(browser, code) {
   const stillThere = await friendSees(browser, code);
   check("M3", failMsg.includes("Couldn't reach Crossfade. Nothing changed. Try again.") && stillThere.startsWith("beach day (fixed)"),
     `row says "${failMsg.slice(failMsg.indexOf("Couldn"), failMsg.indexOf("Couldn") + 50)}", friend still sees it=${stillThere.startsWith("beach day")}`);
-  await laptop.unroute("**/rest/v1/rpc/delete_link");
+  await laptop.unroute("**/functions/v1/delete-link");
 
   // M4: Delete → gone from Made by me on both devices, and the friend's phone says it was removed.
   await myLinks(laptop);
@@ -82,8 +82,25 @@ async function friendSees(browser, code) {
   await settled(laptop);
   const laptopRows = await myLinks(laptop), phoneRows = await myLinks(phone);
   const removed = await friendSees(browser, code);
-  check("M4", !laptopRows.some((r) => r.code === code) && !phoneRows.some((r) => r.code === code) && removed.startsWith("This link was removed by whoever sent it."),
+  // ADR 0040: through delete-link on the server, which also removes the Spotify playlist.
+  const viaServer = calls.some((c) => c.fn === "delete" && c.body.code === code);
+  check("M4", viaServer && !laptopRows.some((r) => r.code === code) && !phoneRows.some((r) => r.code === code) && removed.startsWith("This link was removed by whoever sent it."),
     `laptop lists it=${laptopRows.some((r) => r.code === code)}, phone lists it=${phoneRows.some((r) => r.code === code)}, friend="${removed.slice(0, 42)}"`);
+
+  // M9f (negative, ADR 0040): Spotify won't remove the playlist → the link is still deleted for the
+  // friend, and the sender is told the Spotify copy is left behind instead of a silent success.
+  const code9 = await make(laptop, "spotify says no");
+  await myLinks(laptop);
+  deleteFails.spotify = true;
+  await laptop.click(`.link-row[data-code="${code9}"] [data-delete]`);
+  await laptop.click(`.link-row[data-code="${code9}"] [data-confirm-delete]`);
+  await laptop.waitForSelector("#my-links .notice");
+  deleteFails.spotify = false;
+  const note9 = txt(await laptop.textContent("#my-links .notice"));
+  const gone9 = !(await laptop.$(`.link-row[data-code="${code9}"]`));
+  const friend9 = await friendSees(browser, code9);
+  check("M9f", note9.startsWith("Deleted. Your friend sees it was removed. Spotify didn't remove the playlist itself yet") && gone9 &&
+    friend9.startsWith("This link was removed by whoever sent it."), `notice="${note9.slice(0, 60)}", row gone=${gone9}`);
 
   // M7 (ADR 0032): edit a sent link — remove the first song, add one — and the friend's phone
   // shows the new list under the same link. Cancel first, to show it changes nothing.

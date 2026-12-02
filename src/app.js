@@ -360,9 +360,11 @@
         }
         // ADR 0031: delete marks the link removed online, so the friend's page says so.
         this.disabled = true; // one tap, one request
-        window.CrossfadeServer.remove(window.CrossfadeAuth.token(), code).then(function (ok) {
+        window.CrossfadeServer.remove(window.CrossfadeAuth.token(), code).then(function (r) {
           localToo(function () { window.CrossfadeLinks.remove(code); });
-          if (!ok) loadMyLinks(null, LINK_ERRORS["not-found"]);
+          if (!r.ok) loadMyLinks(null, LINK_ERRORS["not-found"]);
+          // ADR 0040: the link is gone for your friend; only Spotify's copy is left behind.
+          else if (r.spotifyRemoved === false) loadMyLinks(null, "Deleted. Your friend sees it was removed. Spotify didn't remove the playlist itself yet; Crossfade will clear it up.");
           else loadMyLinks();
         }, function (err) {
           loadMyLinks({ code: code, kind: "delete", error: myLinkError(err) });

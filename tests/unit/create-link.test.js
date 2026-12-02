@@ -856,3 +856,48 @@ test("an Apple Music link: songs can be removed, not added, and Spotify is never
   assert.deepEqual(await edit({ remove: [0] }), { http: 422, body: { error: EDIT_ERR.empty } });
   assert.equal(s.spotify.calls.length, calls, "Spotify was called by an Apple Music edit");
 });
+
+// --- ADR 0040: delete removes the Spotify playlist too ---
+
+test("delete marks the link removed, then unfollows its Spotify playlist", async () => {
+  const s = await sent();
+  const out = await s.build.deleteLink({ code: s.code }, s.deps);
+  assert.deepEqual(out, { http: 200, body: { deleted: true, spotify_removed: true } });
+  assert.equal(s.db.links[0].deleted, true);
+  assert.deepEqual(s.spotify.calls.filter((c) => c.method === "removePlaylist").map((c) => c.args[0]), [s.playlistId]);
+  // Deleting again: it's gone.
+  assert.deepEqual(await s.build.deleteLink({ code: s.code }, s.deps), { http: 404, body: { error: EDIT_ERR.gone } });
+});
+
+test("Negative: delete is only for the sender's own live link, and touches nothing otherwise", async () => {
+  const s = await sent();
+  const del = (code, userId) => s.build.deleteLink({ code }, { ...s.deps, userId });
+  assert.deepEqual(await del(s.code, null), { http: 401, body: { error: "Sign in to make a link." } });
+  assert.deepEqual(await del(s.code, "someone-else"), { http: 404, body: { error: EDIT_ERR.gone } });
+  assert.deepEqual(await del("nope", "test-user"), { http: 404, body: { error: EDIT_ERR.gone } });
+  assert.deepEqual(await del("ZZZZZZZZZZ", "test-user"), { http: 404, body: { error: EDIT_ERR.gone } });
+  assert.equal(s.db.links[0].deleted, undefined);
+  assert.equal(s.spotify.calls.filter((c) => c.method === "removePlaylist").length, 0);
+});
+
+test("Negative: the database failing leaves the playlist; Spotify failing still removes the link", async () => {
+  let s = await sent();
+  s.db.fail.markDeleted = true;
+  assert.deepEqual(await s.build.deleteLink({ code: s.code }, s.deps), { http: 500, body: { error: EDIT_ERR.crossfade } });
+  assert.equal(s.spotify.calls.filter((c) => c.method === "removePlaylist").length, 0, "Spotify first would leave a friend's Play button dead");
+
+  s = await sent();
+  s.spotify.failures.push({ method: "removePlaylist", status: 500, times: 2 });
+  const out = await s.build.deleteLink({ code: s.code }, s.deps);
+  assert.deepEqual(out, { http: 200, body: { deleted: true, spotify_removed: false } });
+  assert.equal(s.db.links[0].deleted, true);
+  assert.ok(s.logs.some((l) => l.event === "cleanup-failed" && l.data.spotify_playlist_id === s.playlistId));
+});
+
+test("ADR 0040: deleting an Apple Music link never calls Spotify", async () => {
+  const s = await setup({ catalog: SPOTIFY_SONGS, itunesCatalog: ITUNES });
+  const code = (await s.run({ link: PASTED, to: "apple" })).body.code;
+  const before = s.spotify.calls.length;
+  assert.deepEqual(await s.build.deleteLink({ code }, s.deps), { http: 200, body: { deleted: true, spotify_removed: null } });
+  assert.equal(s.spotify.calls.length, before);
+});

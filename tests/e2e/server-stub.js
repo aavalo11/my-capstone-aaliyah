@@ -11,6 +11,7 @@ let report = SAMPLE;
 const drafts = new Map(); // build_id → report
 const links = new Map(); // code → get_link's answer
 const calls = []; // { fn, body } for checks that look at what was sent
+const deleteFails = { spotify: false }; // a check sets this to fake Spotify refusing the unfollow (ADR 0040)
 const started = new Map(); // build_id → when matching began, for get_build's progress
 const MATCH_MS = 1500; // long enough for the page to show a "Matching X of N…" line
 
@@ -141,6 +142,15 @@ async function stubServer(ctx) {
     l.title = String(b.p_title).trim(); l.updated_at = new Date().toISOString();
     return json(route, 200, true);
   });
+  // delete-link (ADR 0040): only the caller's own link; marks it removed and drops its playlist.
+  await ctx.route("**/functions/v1/delete-link", (route) => {
+    const b = bodyOf(route); calls.push({ fn: "delete", body: b });
+    if (!authed(route)) return json(route, 401, { error: "Sign in to make a link." });
+    const l = mine(route).find((x) => x.code === b.code);
+    if (!l) return json(route, 404, { error: "That link isn't one of yours, or it was deleted." });
+    l.deleted = true;
+    return json(route, 200, { deleted: true, spotify_removed: l.destination && l.destination !== "spotify" ? null : !deleteFails.spotify });
+  });
   await ctx.route("**/rest/v1/rpc/delete_link", (route) => {
     const b = bodyOf(route); calls.push({ fn: "delete", body: b });
     const l = mine(route).find((x) => x.code === b.p_code);
@@ -252,4 +262,4 @@ async function settled(page) {
   });
 }
 
-module.exports = { stubServer, finishBuild, settled, setReport, setPerson, calls, links, SONGS };
+module.exports = { deleteFails, stubServer, finishBuild, settled, setReport, setPerson, calls, links, SONGS };

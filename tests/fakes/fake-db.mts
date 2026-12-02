@@ -11,7 +11,7 @@ export class FakeDb implements Db {
   links: (SavedLink & { created_at: number; deleted?: boolean })[] = [];
   progress: { done?: number; total?: number; status?: string }[] = [];
   fail: { buildTimesSince?: boolean; insertBuild?: boolean; saveLink?: boolean; saveDraft?: boolean; getBuild?: boolean;
-    getLink?: boolean; replaceLinkTracks?: boolean } = {};
+    getLink?: boolean; replaceLinkTracks?: boolean; markDeleted?: boolean } = {};
   onProgress?: (b: Build) => void;
   now: () => number = () => Date.now();
 
@@ -73,6 +73,12 @@ export class FakeDb implements Db {
     l.tracks = structuredClone(tracks);
     l.track_count = trackCount;
     l.matched_count = matchedCount;
+  }
+
+  async markDeleted(code: string) {
+    if (this.fail.markDeleted) throw new Error("fake db down");
+    const l = this.links.find((x) => x.code === code);
+    if (l) l.deleted = true;
   }
 
   async saveLink(link: SavedLink) {
