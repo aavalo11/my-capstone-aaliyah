@@ -2,7 +2,7 @@
 // (server-stub.js). Run all checks with node tests/e2e/run.js, or:
 //   node tests/e2e/create-edit.js http://127.0.0.1:8000
 const { chromium } = require("playwright");
-const { signedIn } = require("./signed-in");
+const { signedIn, pastWelcome } = require("./signed-in");
 const { stubServer, calls, SONGS } = require("./server-stub");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const APPLE = "https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D";
@@ -64,7 +64,7 @@ async function matchOnly(p, title) {
 
   // E5: a friend on another phone sees the edit: the removed song is gone, the added one says who added it.
   const url = await p.textContent("#made-url");
-  const f = await (await stubServer(await browser.newContext())).newPage();
+  const f = await (await stubServer(await pastWelcome(await browser.newContext()))).newPage();
   await f.goto(url); await f.waitForSelector("#tracks");
   const rows = await f.$$eval("#tracks > li", (ls) => ls.map((li) => li.innerText));
   const firstTitle = await f.$eval("#tracks > li .title", (el) => el.textContent);

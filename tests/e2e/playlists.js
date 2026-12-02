@@ -2,7 +2,7 @@
 // in Spotify, a friend's shared playlist opens to its songs, and nothing unbuilt is on screen.
 // Run all checks with node tests/e2e/run.js, or: node tests/e2e/playlists.js http://127.0.0.1:8000
 const { chromium } = require("playwright");
-const { signedIn } = require("./signed-in");
+const { signedIn, pastWelcome } = require("./signed-in");
 const { finishBuild } = require("./server-stub");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const URL1 = "https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D";
@@ -33,7 +33,7 @@ const NEAR = SAMPLE.tracks.filter((t) => t.tier === "unmatched" && t.near).lengt
   check("P1", progress.startsWith("Reading playlist") && disabled && headline === "Matched " + MATCHED + " of " + TOTAL,
     `first line="${progress}", Create disabled while building=${disabled}, headline="${headline}"`);
 
-  // P2: the link's name on Playlists → Made by me opens its songs.
+  // P2: the link's name on Playlists opens its songs.
   await p.goto(BASE + "/#/playlists/made"); await p.waitForSelector("#my-links .link-row");
   await p.click(`.link-row[data-code="${code}"] a.title`);
   await p.waitForSelector("#tracks");
@@ -93,25 +93,45 @@ const NEAR = SAMPLE.tracks.filter((t) => t.tier === "unmatched" && t.near).lengt
   const nope = txt(await p.textContent("#view"));
   check("P6f", nope.includes("That link isn't here"), `"${nope.slice(0, 50)}"`);
 
-  // P8 (S17, ADR 0018): a friend's link you opened is under Sent to me; your own link isn't.
+  // P8 (S17, ADR 0034): one list. A friend's link you opened joins your own, marked "Sent to
+  // you"; your own link opened on its friend page isn't listed twice.
   await p.evaluate(() => localStorage.removeItem("crossfade-received-v1:test-user")); // P4 already opened sample
-  await p.goto(BASE + "/#/playlists/received");
-  const before = txt(await p.textContent("#received"));
+  await p.goto(BASE + "/#/playlists"); await p.waitForSelector("#my-links .link-row");
+  const before = await p.$$eval("#my-links .received-row", (l) => l.length);
   await p.goto(BASE + "/p.html?code=sample"); await p.waitForSelector("#tracks");
   await p.goto(BASE + "/p.html?code=" + code); await p.waitForSelector("#tracks");
-  await p.goto(BASE + "/#/playlists/received"); await p.waitForSelector("#received-list");
-  const got = await p.$$eval("#received-list .received-row", (l) => l.map((r) => ({ code: r.dataset.code, href: r.querySelector("a.title").href })));
-  check("P8", before.includes("Nothing sent to you yet") && got.length === 1 && got[0].code === "sample" && got[0].href.endsWith("p.html?code=sample"),
-    `empty first=${before.includes("Nothing sent to you yet")}, rows=${JSON.stringify(got)}`);
+  await p.goto(BASE + "/#/playlists"); await p.waitForSelector("#my-links .received-row");
+  const got = await p.$$eval("#my-links .received-row", (l) => l.map((r) => ({ code: r.dataset.code, href: r.querySelector("a.title").href, label: r.innerText })));
+  const mineRow = await p.$$eval(`#my-links [data-code="${code}"]`, (l) => l.map((r) => r.className));
+  check("P8", before === 0 && got.length === 1 && got[0].code === "sample" && got[0].href.endsWith("p.html?code=sample") &&
+    got[0].label.includes("Sent to you") && mineRow.length === 1 && mineRow[0].includes("link-row"),
+    `friends' rows before=${before}, after=${JSON.stringify(got)}, own link rows=${JSON.stringify(mineRow)}`);
 
-  // P8f: Sent to me has an error state, and the side menu marks the sub-tab you're on.
-  await p.goto(BASE + "/?demo=error#/playlists/received"); await p.waitForSelector("#received-retry");
-  const errText = txt(await p.textContent("#received"));
+  // P8b: another account opens my link → it's in their one list as "Sent to you by @<my username>".
+  const friend = await (await signedIn(await browser.newContext())).newPage();
+  await friend.goto(BASE + "/p.html?code=" + code); await friend.waitForSelector("#tracks");
+  await friend.goto(BASE + "/#/playlists"); await friend.waitForSelector("#my-links .received-row");
+  const theirRow = txt(await friend.textContent(`#my-links .received-row[data-code="${code}"]`));
+  const theirButtons = await friend.$$(`#my-links [data-code="${code}"] [data-rename], #my-links [data-code="${code}"] [data-delete]`);
+  check("P8b", theirRow.includes("Sent to you by @test_sender") && theirButtons.length === 0,
+    `row="${theirRow}", rename/delete buttons=${theirButtons.length}`);
+  await friend.close();
+
+  // P8f: the old sub-tab addresses open the one list, the menu has no sub-tabs, and the list
+  // has an error state.
   await p.setViewportSize({ width: 1200, height: 800 });
-  await p.goto(BASE + "/#/playlists/made"); await p.waitForSelector("#my-links .link-row");
+  const old = [];
+  for (const r of ["playlists/made", "playlists/received"]) {
+    await p.goto(BASE + "/#/" + r); await p.waitForSelector("#my-links .link-row");
+    old.push(await p.$$eval("#my-links .received-row", (l) => l.length));
+  }
   const current = await p.$$eval('.nav [aria-current="page"]', (a) => a.map((x) => x.textContent.trim()));
-  check("P8f", errText.includes("Couldn't read your playlists") && JSON.stringify(current) === JSON.stringify(["♫Playlists", "Made by me"]),
-    `error="${errText.slice(0, 40)}", menu marks ${JSON.stringify(current)}`);
+  const subtabs = await p.$$(".nav .subtab, .playlist-tabs");
+  await p.goto(BASE + "/?demo=error#/playlists"); await p.waitForSelector("#links-retry");
+  const errText = txt(await p.textContent("#my-links"));
+  check("P8f", old.every((n) => n === 1) && JSON.stringify(current) === JSON.stringify(["♫Playlists"]) && subtabs.length === 0 &&
+    errText.includes("Couldn't read your links"),
+    `old addresses show friends' rows=${JSON.stringify(old)}, menu marks ${JSON.stringify(current)}, sub-tabs=${subtabs.length}, error="${errText.slice(0, 30)}"`);
 
   // P9 (ADR 0021): Home shows my own links; another account on this browser starts empty.
   await p.goto(BASE + "/#/home"); await p.waitForSelector("#recent .card");
@@ -127,11 +147,11 @@ const NEAR = SAMPLE.tracks.filter((t) => t.tier === "unmatched" && t.near).lengt
   await p.goto(BASE + "/#/home"); await p.waitForSelector("#recent .card");
   const theirs = txt(await p.textContent("#recent")), theirStats = txt(await p.textContent("#stats"));
   check("P9", mine.includes("70 degrees out") && myStats.includes(String(MATCHED)) && theirs.startsWith("Nothing added yet") &&
-    theirStats.startsWith("No numbers yet") && theirLinks.startsWith("No links yet"),
+    theirStats.startsWith("No numbers yet") && theirLinks.startsWith("No playlists yet"),
     `mine="${mine.slice(0, 30)}", stats="${myStats.slice(0, 20)}", other account sees "${theirs.slice(0, 20)}" / "${theirLinks.slice(0, 15)}"`);
 
-  // P9f: signed out, Home has nothing of anyone's, and Made by me asks you to sign in.
-  const out = await (await browser.newContext()).newPage();
+  // P9f: signed out, Home has nothing of anyone's, and Playlists asks you to sign in for your own.
+  const out = await (await pastWelcome(await browser.newContext())).newPage();
   await out.goto(BASE + "/#/home"); await out.waitForSelector("#recent .card");
   const outHome = txt(await out.textContent("#recent"));
   await out.goto(BASE + "/#/playlists/made"); await out.waitForSelector("#made-signin");
@@ -143,7 +163,7 @@ const NEAR = SAMPLE.tracks.filter((t) => t.tier === "unmatched" && t.near).lengt
 
   // P7: nothing unbuilt or explanatory is on screen.
   const screens = {};
-  for (const r of ["home", "playlists/made", "playlists/received", "create", "settings", "friends"]) {
+  for (const r of ["home", "playlists", "create", "settings", "friends"]) {
     await p.goto(BASE + "/#/" + r); await p.waitForTimeout(300);
     screens[r] = txt(await p.textContent("#view"));
   }

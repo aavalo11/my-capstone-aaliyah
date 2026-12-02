@@ -2,7 +2,7 @@
 // with page.route, so nothing is written to the real database. Run all checks with
 // node tests/e2e/run.js, or: node tests/e2e/profile.js http://127.0.0.1:8000
 const { chromium } = require("playwright");
-const { signedIn, USER } = require("./signed-in");
+const { signedIn, USER, pastWelcome } = require("./signed-in");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const results = [];
 const check = (id, ok, detail) => { results.push(ok); console.log((ok ? "PASS " : "FAIL ") + id + " :: " + detail); };
@@ -76,7 +76,7 @@ const json = (r, status, body) => r.fulfill({ status, contentType: "application/
     `query=${patch && patch.query}, body has id=${patch && "id" in patch.body}`);
 
   // R4: the public profile opens without signing in, in any capitals, and never shows the email.
-  const stranger = await (await browser.newContext()).newPage();
+  const stranger = await (await pastWelcome(await browser.newContext())).newPage();
   await stranger.route("**/rest/v1/profiles**", (r) => json(r, 200,
     Object.values(table).filter((row) => "eq." + row.username.toLowerCase() === new URL(r.request().url()).searchParams.get("username_key"))));
   await stranger.goto(BASE + "/u.html?name=test_sender"); await stranger.waitForSelector("#public-profile");

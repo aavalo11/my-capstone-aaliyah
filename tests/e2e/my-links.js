@@ -2,7 +2,7 @@
 // server (server-stub.js). Run all checks with node tests/e2e/run.js, or:
 //   node tests/e2e/my-links.js http://127.0.0.1:8000
 const { chromium } = require("playwright");
-const { signedIn } = require("./signed-in");
+const { signedIn, pastWelcome } = require("./signed-in");
 const { stubServer, finishBuild, settled } = require("./server-stub");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const APPLE = "https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D";
@@ -24,7 +24,7 @@ async function myLinks(page) {
   return page.$$eval(".link-row", (rows) => rows.map((r) => ({ code: r.getAttribute("data-code"), text: r.innerText })));
 }
 async function friendSees(browser, code) {
-  const f = await (await stubServer(await browser.newContext())).newPage();
+  const f = await (await stubServer(await pastWelcome(await browser.newContext()))).newPage();
   await f.goto(BASE + "/p.html?code=" + code); await loaded(f);
   const t = txt(await f.textContent("#view"));
   await f.context().close();
@@ -43,7 +43,7 @@ async function friendSees(browser, code) {
   // M1: a link made on one device is under Made by me on another device of the same account.
   const code = await make(laptop, "beach day");
   const token = await laptop.evaluate(() => JSON.parse(localStorage.getItem("crossfade-session-v1")).access_token);
-  const phoneCtx = await stubServer(await browser.newContext()); // same account, no copy in this browser
+  const phoneCtx = await stubServer(await pastWelcome(await browser.newContext())); // same account, no copy in this browser
   await phoneCtx.addInitScript((t) => location.protocol.startsWith("http") && localStorage.setItem("crossfade-session-v1", JSON.stringify({
     access_token: t, refresh_token: "r", expires_at: Date.now() + 3600e3,
     user: { id: "test-user", email: "sender@example.com", name: "Test Sender", avatar_url: "" } })), token);

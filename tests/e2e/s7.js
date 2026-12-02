@@ -5,7 +5,7 @@
 const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
-const { signedIn } = require("./signed-in");
+const { signedIn, pastWelcome } = require("./signed-in");
 const { stubServer, setReport } = require("./server-stub");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const APPLE = "https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D";
@@ -71,7 +71,7 @@ async function createLink(page, title, fx) {
   // Play in Spotify: playback within 3 taps of opening the text, never asked to log in.
   // Tap 1 opens the link. Tap 2 must be Play in Spotify, pointing at the playlist, so Spotify's own
   // play is tap 3 at most. That last tap happens inside Spotify, which no browser check can see.
-  const friendCtx = await stubServer(await browser.newContext()); // no session, no saved data: someone else's phone
+  const friendCtx = await stubServer(await pastWelcome(await browser.newContext())); // no session, no saved data: someone else's phone
   const friend = await friendCtx.newPage();
   const asked = [];
   friend.on("request", (r) => { if (/accounts\.google|\/auth\/v1\//.test(r.url())) asked.push(r.url()); });

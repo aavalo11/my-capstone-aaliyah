@@ -22,4 +22,11 @@ async function signedIn(ctx) {
   return ctx;
 }
 
-module.exports = { signedIn, USER };
+// A signed-out visitor who has already seen the welcome screen (ADR 0035), for checks about
+// other screens. welcome.js checks the welcome screen itself, from a truly fresh browser.
+async function pastWelcome(ctx) {
+  await ctx.addInitScript(() => { try { localStorage.setItem("crossfade-welcome-v1", "seen"); } catch (e) { /* about:blank */ } });
+  return ctx;
+}
+
+module.exports = { signedIn, pastWelcome, USER };

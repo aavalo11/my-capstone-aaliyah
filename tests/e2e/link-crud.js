@@ -52,7 +52,7 @@ const URL2 = "https://music.apple.com/us/playlist/study-no-words/pl.u-0zZ1";
   await page.goto(BASE + "/?demo=error#/playlists/made"); await page.waitForSelector("#my-links .card");
   const errText = await page.textContent("#my-links");
   const errRows = await page.$$("#my-links .link-row");
-  check("C2e", empty.includes("No links yet") && errText.includes("Couldn't read your links") && errRows.length === 0,
+  check("C2e", empty.includes("No playlists yet") && errText.includes("Couldn't read your links") && errRows.length === 0,
     `empty="${empty.trim().slice(0, 40)}…" | error="${errText.trim().slice(0, 40)}…" rows=${errRows.length}`);
 
   // C1: create

@@ -21,7 +21,7 @@
     try { mine = window.CrossfadeLinks.get(code); } catch (e) { mine = null; }
     // A link saved online always comes from the database, so a rename or delete made anywhere
     // shows here (ADR 0031). This browser's copy is only for links from before that.
-    var own = !!mine; // made in this browser: yours, so it stays under Made by me, not Sent to me
+    var own = !!mine; // made in this browser: yours, so it isn't listed as sent to you
     if (mine && mine.server) mine = null;
     if (mine) {
       if (mine.deleted_at) return Promise.resolve({ removed: true });
@@ -74,11 +74,11 @@
         return;
       }
       var R = window.CrossfadeReport;
-      // Remember a friend's link for Playlists → Sent to me (ADR 0018). Your own links stay
-      // under Made by me. If this browser won't save, the page still shows the playlist.
+      // Remember a friend's link for Playlists, marked "Sent to you" (ADR 0018, 0034). Your own
+      // links aren't. If this browser won't save, the page still shows the playlist.
       if (!link.local && !link.own && !DEMO) {
         try { window.CrossfadeReceived.add({ code: CODE, title: link.name, track_count: link.tracks.length, matched: R.matched(link.tracks), sample: !!link.sample,
-          artwork: link.artwork || null, owner: link.owner || null, apple_name: link.appleName || null }); }
+          artwork: link.artwork || null, owner: link.owner || null, apple_name: link.appleName || null, sender: link.sender || null }); }
         catch (e) { /* nothing to show: the playlist is what the friend came for */ }
       }
       var play = R.playlistUrl(link.spotify_playlist_id);

@@ -217,6 +217,22 @@
     });
   }
 
+  // ADR 0034: friends' links opened in this browser join the one list, minus any that are
+  // yours. If this browser won't read them they're left out: the list still has your own.
+  function receivedRows(mine) {
+    var rows = [];
+    try { rows = window.CrossfadeReceived.list(); } catch (e) { rows = []; }
+    return rows.filter(function (r) { return !mine[r.code]; }).map(function (r) {
+      return { code: r.code, title: r.title, created_at: r.opened_at, received: true, sample: !!r.sample, sender: r.sender || null,
+        report: { owner: r.owner || null, artwork: r.artwork || null, name: r.apple_name || null } };
+    });
+  }
+  function withReceived(rows) {
+    var mine = {};
+    rows.forEach(function (r) { mine[r.code] = true; });
+    return rows.concat(receivedRows(mine)).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
+  }
+
   // What to tell the sender when a database change fails.
   function myLinkError(err) {
     if (err && err.name === "signed-out") return "Your sign-in ran out. Sign in again, then try once more.";
@@ -235,8 +251,11 @@
     linkMode = mode || null;
     // Opening Rename or Delete redraws from the list already on screen; anything else refetches.
     if (linkMode && myLinksCache) { drawMyLinks(box, myLinksCache, notice); return; }
+    // Signed out there's no account to have made anything (ADR 0021): only friends' links.
+    if (!window.CrossfadeAuth.user()) { myLinksCache = null; drawMyLinks(box, receivedRows({}), notice); return; }
     if (!myLinksCache) box.innerHTML = '<div class="card">' + stateBlock("Loading…", "") + "</div>";
     fetchMyLinks().then(function (rows) {
+      rows = withReceived(rows);
       myLinksCache = rows;
       if (document.getElementById("my-links") === box) drawMyLinks(box, rows, notice);
     }, function (err) {
@@ -251,11 +270,17 @@
 
   function drawMyLinks(box, rows, notice) {
     var top = notice ? '<div class="notice" role="status">' + esc(notice) + "</div>" : "";
+    var signedOut = !window.CrossfadeAuth.user();
+    if (signedOut) {
+      top += '<div class="card" id="made-signin">' + stateBlock("Sign in to see playlists you made",
+        "Your friends never need to sign in.", signInButton()) + "</div>";
+    }
     if (linkMode && !rows.some(function (r) { return r.code === linkMode.code; })) linkMode = null;
     if (!rows.length) {
-      box.innerHTML = top + '<div class="card">' + stateBlock("No links yet",
-        "Links you make on Create show up here, so you can rename or delete them.",
-        '<a class="btn quiet" href="#/create">Make a link</a>') + "</div>";
+      box.innerHTML = top + (signedOut ? "" : '<div class="card">' + stateBlock("No playlists yet",
+        "Links you make on Create, and friends' links you open, show up here.",
+        '<a class="btn quiet" href="#/create">Make a link</a>') + "</div>");
+      if (signedOut) wireSignIn(box);
       return;
     }
 
@@ -265,6 +290,14 @@
       var editing = linkMode && linkMode.code === r.code ? linkMode : null;
       // ADR 0028: cover, name, Playlist · owner, like a music app's library row.
       var owner = (r.report && r.report.owner) || "";
+      // ADR 0034: a friend's link opens its friend page, and isn't yours to rename or delete.
+      if (r.received) {
+        return '<li class="row pl-row received-row" data-code="' + esc(r.code) + '">' +
+          window.CrossfadeReport.playlistCover({ artwork: r.report.artwork, title: r.title, appleName: r.report.name }, "row-art") +
+          '<div class="grow"><a class="title" href="' + esc(recipientUrl(r.code)) + '">' + esc(r.title) + "</a>" +
+          '<div class="small muted">' + (r.sample ? "Sample" : "Playlist") + (owner ? " · " + esc(owner) : "") +
+          '</div></div><span class="pill sent-pill">Sent to you' + (r.sender ? " by @" + esc(r.sender) : "") + "</span></li>";
+      }
       var head = window.CrossfadeReport.playlistCover({ artwork: r.report && r.report.artwork, title: r.title, appleName: r.report && r.report.name }, "row-art") +
         '<div class="grow"><a class="title" href="#/links/' + esc(r.code) + '">' + esc(r.title) + "</a>" +
         '<div class="small muted">Playlist' + (owner ? " · " + esc(owner) : "") +
@@ -288,6 +321,7 @@
         '<div class="link-actions"><button class="pill" type="button" data-rename' + busy + ">Rename</button>" +
         '<button class="pill warn" type="button" data-delete' + busy + ">Delete</button></div></li>";
     }).join("") + "</ul></div>";
+    if (signedOut) wireSignIn(box);
 
     // A change that hits a link another tab already deleted gets the notice, not a silent empty list.
     var gone = function (code, e) {
@@ -777,7 +811,7 @@
     // ADR 0031: a link made on another device has no copy here. Load it from the database,
     // but only if it's one of yours (my_links); a friend's link opens on their page instead.
     if ((!link || link.server) && window.CrossfadeAuth.user()) {
-      view.innerHTML = '<a class="back" href="#/playlists/made">‹ Playlists</a><div class="card">' + stateBlock("Loading…", "") + "</div>";
+      view.innerHTML = '<a class="back" href="#/playlists">‹ Playlists</a><div class="card">' + stateBlock("Loading…", "") + "</div>";
       Promise.all([fetchMyLinks(), window.CrossfadeServer.getLink(code)]).then(function (r) {
         var row = r[0].filter(function (x) { return x.code === code; })[0], d = r[1];
         if (location.hash !== "#/links/" + code) return;
@@ -794,14 +828,14 @@
   }
 
   function drawLinkError() {
-    view.innerHTML = '<a class="back" href="#/playlists/made">‹ Playlists</a><div class="card">' + stateBlock("Couldn't open this link",
+    view.innerHTML = '<a class="back" href="#/playlists">‹ Playlists</a><div class="card">' + stateBlock("Couldn't open this link",
       "Crossfade couldn't load it. Nothing was deleted.",
       '<button class="btn quiet" type="button" onclick="location.reload()">Try again</button>') + "</div>";
   }
 
   function drawLink(code, link) {
     if (!link || link.deleted_at) {
-      view.innerHTML = '<a class="back" href="#/playlists/made">‹ Playlists</a><div class="card">' + stateBlock(
+      view.innerHTML = '<a class="back" href="#/playlists">‹ Playlists</a><div class="card">' + stateBlock(
         link ? "You deleted this link" : "That link isn't here", link ? "Anyone you sent it to sees it was removed." : "It isn't one of your links, or it was deleted.",
         '<a class="btn quiet" href="#/create">Make a link</a>') + "</div>";
       return;
@@ -810,7 +844,7 @@
     var report = link.report;
     var play = report && window.CrossfadeReport.playlistUrl(report.spotify_playlist_id);
     var hasSongs = !!(report && report.tracks.length);
-    view.innerHTML = '<a class="back" href="#/playlists/made">‹ Playlists</a>' +
+    view.innerHTML = '<a class="back" href="#/playlists">‹ Playlists</a>' +
       window.CrossfadeReport.header({ name: link.title, appleName: report && report.name, owner: report && report.owner, artwork: report && report.artwork, playUrl: play,
         share: true, extra: hasSongs ? reportSummary(report) : "",
         // Links saved online (ADR 0029) open anywhere. Older ones lived only in this browser (ADR 0010).
@@ -861,60 +895,15 @@
     };
   }
 
-  // Playlists (ADR 0018): links I made, and friends' links this browser has opened.
-  function renderPlaylists(which) {
-    var made = which !== "received";
-    document.querySelectorAll(".subtab").forEach(function (a) {
-      if (a.getAttribute("data-sub") === (made ? "made" : "received")) a.setAttribute("aria-current", "page");
-      else a.removeAttribute("aria-current");
-    });
-    view.innerHTML = "<h1>Playlists</h1>" +
-      '<div class="tabs-inline playlist-tabs" role="tablist">' +
-        '<button type="button" role="tab" aria-selected="' + made + '" data-go="#/playlists/made">Made by me</button>' +
-        '<button type="button" role="tab" aria-selected="' + !made + '" data-go="#/playlists/received">Sent to me</button>' +
-      "</div>" +
-      (made ? '<div id="my-links">' : '<div id="received">') + stateBlock("Loading…", "") + "</div>";
-    view.querySelectorAll("[data-go]").forEach(function (b) {
-      b.onclick = function () { location.hash = b.getAttribute("data-go"); };
-    });
-    // Signed out there's no account to have made anything (ADR 0021).
-    if (made && !window.CrossfadeAuth.user()) {
-      var box = document.getElementById("my-links");
-      box.innerHTML = '<div class="card" id="made-signin">' + stateBlock("Sign in to see playlists you made",
-        "Your friends never need to sign in.", signInButton()) + "</div>";
-      wireSignIn(box);
-    } else if (made) loadMyLinks(); else loadReceived();
-  }
-
-  function loadReceived() {
-    var box = document.getElementById("received");
-    if (!box) return;
-    var rows;
-    try { rows = window.CrossfadeReceived.list(); } catch (e) {
-      box.innerHTML = '<div class="card">' + stateBlock("Couldn't read your playlists",
-        "This browser wouldn't open Crossfade's saved playlists. Nothing was deleted.",
-        '<button class="btn quiet" type="button" id="received-retry">Try again</button>') + "</div>";
-      document.getElementById("received-retry").onclick = loadReceived;
-      return;
-    }
-    if (!rows.length) {
-      box.innerHTML = '<div class="card">' + stateBlock("Nothing sent to you yet",
-        "Playlists friends send you show up here once you open them.") + "</div>";
-      return;
-    }
-    box.innerHTML = '<div class="card"><ul class="list" id="received-list">' + rows.map(function (r) {
-      return '<li class="row received-row pl-row" data-code="' + esc(r.code) + '">' +
-        window.CrossfadeReport.playlistCover({ artwork: r.artwork, title: r.title, appleName: r.apple_name }, "row-art") +
-        '<div class="grow"><a class="title" href="' + esc(recipientUrl(r.code)) + '">' + esc(r.title) + "</a>" +
-        '<div class="small muted">' + (r.sample ? "Sample · " : "Playlist · ") + (r.owner ? esc(r.owner) + " · " : "") +
-        esc(r.track_count) + " songs</div></div>" +
-        '<span class="pill ' + (r.matched === r.track_count ? "good" : "warn") + '">Matched ' +
-        esc(r.matched) + " of " + esc(r.track_count) + "</span></li>";
-    }).join("") + "</ul></div>";
+  // Playlists (ADR 0034): one list of links you made and friends' links you opened.
+  // #/playlists/made and #/playlists/received (the old sub-tabs, ADR 0018) open it too.
+  function renderPlaylists() {
+    view.innerHTML = "<h1>Playlists</h1>" + '<div id="my-links">' + stateBlock("Loading…", "") + "</div>";
+    loadMyLinks();
   }
 
   window.addEventListener("storage", function (e) {
-    if (e.key === window.CrossfadeReceived.KEY) loadReceived();
+    if (e.key === window.CrossfadeReceived.KEY && document.getElementById("my-links") && !linkMode) loadMyLinks();
   });
 
   // Friends starts empty (ADR 0022). There are no sample friends, and no way yet to add one.
@@ -1196,19 +1185,18 @@
     var parts = (location.hash.replace(/^#\/?/, "") || "home").split("/");
     var page = parts[0];
 
-    // A link's own page sits under Playlists. Sub-tabs are marked by renderPlaylists.
+    // A link's own page sits under Playlists.
     var navPage = page === "links" ? "playlists" : page;
     updateAccountIcon();
     var acct = document.getElementById("account-link");
     if (acct) { if (page === "account") acct.setAttribute("aria-current", "page"); else acct.removeAttribute("aria-current"); }
-    document.querySelectorAll(".subtab").forEach(function (a) { a.removeAttribute("aria-current"); });
     document.querySelectorAll(".tab").forEach(function (a) {
       if (a.getAttribute("data-route") === navPage) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
 
     if (page === "home") renderHome();
-    else if (page === "playlists") renderPlaylists(parts[1]);
+    else if (page === "playlists") renderPlaylists();
     else if (page === "account") renderAccount();
     else if (page === "create") renderCreate();
     else if (page === "links" && parts[1]) renderLink(parts[1]);
@@ -1226,6 +1214,69 @@
     view.focus({ preventScroll: true });
   }
 
+  // ---------- welcome (ADR 0035): once, for a signed-out visitor's first open ----------
+  var WELCOME_KEY = "crossfade-welcome-v1";
+  // If this browser won't say, it's treated as seen: better skipped than shown on every open.
+  function welcomeSeen() { try { return !!localStorage.getItem(WELCOME_KEY); } catch (e) { return true; } }
+  function markWelcomeSeen() { try { localStorage.setItem(WELCOME_KEY, new Date().toISOString()); } catch (e) { /* skipped next time anyway */ } }
+
+  // The mark: two circles sliding into each other, the crossfade.
+  var LOGO = '<svg class="logo-mark" viewBox="0 0 120 80" aria-hidden="true" focusable="false">' +
+    '<circle class="lm-a" cx="45" cy="40" r="30"/><circle class="lm-b" cx="75" cy="40" r="30"/></svg>';
+
+  function showWelcome() {
+    var shell = document.querySelector(".shell");
+    var box = document.createElement("div");
+    box.className = "welcome";
+    box.id = "welcome";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-labelledby", "welcome-title");
+    box.innerHTML = '<div class="welcome-inner">' + LOGO +
+      '<div class="welcome-name">Crossfade</div>' +
+      '<h1 id="welcome-title" class="wl-1">Send an Apple Music playlist to a friend on Spotify</h1>' +
+      '<p class="muted wl-1">One link. They tap it and play the whole playlist in Spotify, without retyping a song.</p>' +
+      '<ul class="welcome-list wl-2">' +
+        "<li><b>Paste</b> a shared Apple Music playlist link</li>" +
+        "<li><b>Remove or add songs</b>, then make the playlist</li>" +
+        "<li><b>Send one link.</b> Your friend opens it in Spotify, no sign-in</li>" +
+        "<li><b>Edit it</b> any time after it's sent</li></ul>" +
+      '<div class="welcome-actions wl-3">' + signInButton() +
+        '<button class="btn quiet" type="button" id="welcome-skip">Not now</button></div>' +
+      '<p class="small muted wl-3">Friends who open your links never need an account.</p></div>';
+    document.body.appendChild(box);
+    if (shell) shell.inert = true; // the screen underneath can't be tabbed to while this is up
+
+    var close = function () {
+      markWelcomeSeen();
+      if (shell) shell.inert = false;
+      box.classList.add("leaving");
+      setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 250);
+      view.focus({ preventScroll: true });
+    };
+    document.getElementById("welcome-skip").onclick = close;
+    box.onkeydown = function (e) { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    var signBtn = box.querySelector("[data-sign-in]");
+    signBtn.onclick = function () {
+      signBtn.disabled = true;
+      markWelcomeSeen(); // coming back from Google lands on the normal screens
+      window.CrossfadeAuth.signIn().catch(function (err) {
+        // Same as every other sign-in button: Account says what went wrong.
+        authError = err;
+        if (location.hash !== "#/account") history.replaceState(null, "", "#/account");
+        close();
+        route();
+      });
+    };
+    signBtn.focus();
+  }
+
+  // The first screen draws underneath, so Not now shows it at once.
+  function start() {
+    route();
+    if (DEMO === "welcome" || (!window.CrossfadeAuth.user() && !welcomeSeen())) showWelcome();
+  }
+
   applyTheme();
   window.addEventListener("hashchange", route);
   // Coming back from Google: finish signing in before the first screen draws.
@@ -1235,5 +1286,5 @@
   Promise.race([
     window.CrossfadeAuth.finishSignIn().then(function (s) { return s || window.CrossfadeAuth.current(); }),
     new Promise(function (resolve) { setTimeout(resolve, 5000); }),
-  ]).catch(function (err) { authError = err; }).then(route);
+  ]).catch(function (err) { authError = err; }).then(start);
 })();

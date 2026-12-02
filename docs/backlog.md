@@ -1,7 +1,8 @@
 # Lab 3 Backlog — Crossfade
 
 **Status:** draft. Research closed at two interviews (W01, W02; ADR 0033): the evidence for S7 is split.
-**Last updated:** 2026-11-19. S7 AC 4 allows a labelled near-version link (ADR 0026); S19
+**Last updated:** 2026-12-02. S17 reworded for one Playlists list (ADR 0034); S21 (welcome
+screen, ADR 0035) added to the holding pen. Before that, 2026-11-19: S7 AC 4 allows a labelled near-version link (ADR 0026); S19
 (sender edits a sent playlist) and S20 (playlist page with cover and owner, ADR 0025) added to
 the holding pen. Before that, 2026-11-05: S16 (search Spotify to build a playlist) added to the holding
 pen, with a W02/W03 question. Before that, 2026-09-27: S6, S7, S8, the MoSCoW board, and the
@@ -439,25 +440,26 @@ against real Spotify (ADR 0014).
 
 ---
 
-**S17.** As someone friends send playlists to, I want a list of the Crossfade links I've
-opened, kept apart from the ones I made, so that I can find a friend's playlist again
-without digging through our messages.
+**S17.** As someone friends send playlists to, I want the Crossfade links I've opened in
+the same list as the ones I made, so that I can find a friend's playlist again without
+digging through our messages.
 
 Added 2026-11-12, at the founder's request (ADR 0018). Built as *Playlists → Sent to me*,
-saved in this browser only.
+saved in this browser only. **Changed 2026-12-02** (ADR 0034): the two tabs are one
+*Playlists* list, because the founder found no difference between them.
 
 **Acceptance criteria**
 
-- [ ] **Given** I opened a friend's Crossfade link in this browser, **when** I open
-  *Sent to me*, **then** I see it by name and song count, newest first, and tapping it
-  opens its songs.
-- [ ] **Given** I opened a link I made myself, **when** I open *Sent to me*, **then** it
-  isn't there. It's under *Made by me*.
-- [ ] **Given** I've opened no friend's link, **when** I open *Sent to me*, **then** I see
-  `Nothing sent to you yet`, not a blank list.
-- [ ] **Negative — Given** this browser won't read its saved data, **when** I open *Sent
-  to me*, **then** I see `Couldn't read your playlists` with a Try again button, and
-  nothing is deleted.
+- [x] **Given** I opened a friend's Crossfade link in this browser, **when** I open
+  *Playlists*, **then** it's in the list, newest first, marked `Sent to you` (with `by
+  @name` when the sender has a username), and tapping it opens its songs. *(P8, P8b)*
+- [x] **Given** I opened a link I made myself, **when** I open *Playlists*, **then** it's
+  listed once, as mine, with Rename and Delete. *(P8)*
+- [x] **Given** I've made no link and opened no friend's link, **when** I open *Playlists*,
+  **then** I see `No playlists yet`, not a blank list. *(C2e, P9)*
+- [x] **Negative — Given** Crossfade can't load my links, **when** I open *Playlists*,
+  **then** I see `Couldn't read your links` with a Try again button, and nothing is
+  deleted. *(C2e, P8f)*
 
 **Evidence.** **NONE.** Founder request. The recipient side of J5 is about hearing the
 playlist once. Nothing in `docs/research/` says recipients want to come back to it.
@@ -536,6 +538,29 @@ transfers playlists into Apple Music. That's competition the concept brief shoul
 
 ---
 
+**S21.** As someone opening Crossfade for the first time, I want a short welcome that says
+what it does, so that I know to paste an Apple Music link before I'm asked to sign in.
+
+Added 2026-12-02, at the founder's request. **Built** (ADR 0035).
+
+**Acceptance criteria**
+
+- [x] **Given** I've never opened Crossfade in this browser and I'm signed out, **when** it
+  opens, **then** the logo fades in with what it does, **Sign in with Google** and **Not
+  now**. *(W1)*
+- [x] **Given** I tapped Not now (or pressed Escape) or signed in, **when** I open it
+  again, **then** I go straight to the normal screens. *(W2, W3, W4)*
+- [x] **Given** I'm signed in, or I'm a friend opening a link or a profile, **when** the
+  page opens, **then** there's no welcome screen. *(W5, W6)*
+- [x] **Negative — Given** sign-in fails, **when** I tap Sign in on it, **then** it closes
+  and Account says `Couldn't sign in with Google`. *(W4f)* **Given** this browser won't
+  store that I saw it, **then** it's skipped, not shown on every open. *(W7f)*
+
+**Evidence.** **NONE.** Founder request. It costs the sender a tap on her first open, which
+pulls against the 5-second goal, so it shows once.
+
+---
+
 ## 4. MoSCoW board
 
 | MUST | SHOULD | COULD | WON'T (+ why not) |
@@ -545,7 +570,7 @@ transfers playlists into Apple Music. That's competition the concept brief shoul
 | ~~S6 — own-account connect~~ → out of v1 *(ADR 0006; returns if K3 fails)* | S10 — collaborative playlist | S5 — buy links | Controlling crossfade / transition timing |
 | Honest match report *(S7 AC 3 and 4)* | S4 — offline set list | S3 — DJ CSV export *(evidence withdrawn)* | BPM/key on export |
 | | | DJ request intake | Android / web parity |
-| | | | S12–S20 — Home history, Friends, Account, Discover, Search to build, Sent to me, Profiles, Edit a sent playlist, Playlist page *(holding pen, Evidence: NONE; S19 not built)* |
+| | | | S12–S21 — Home history, Friends, Account, Discover, Search to build, Friends' links in Playlists, Profiles, Edit a sent playlist, Playlist page, Welcome screen *(holding pen, Evidence: NONE)* |
 
 **MUST — "would you delay launch for this?"** Yes to all three. Without S7 there is no
 product. Without S8, the first person who opens a link and finds junk in their library

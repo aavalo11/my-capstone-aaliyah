@@ -254,8 +254,8 @@ node tests/e2e/run.js              # browser checks; first run needs Playwright,
 | Home → Recently added, Your numbers | Real: only the signed-in account's own links. Someone new, or signed out, sees *Nothing added yet* (ADR 0021) |
 | Home → New this week, Top songs, Top albums | Real: Apple's free public US chart (no key). Tapping a song or album opens Spotify's own search (ADR 0022) |
 | Create → Paste a link | Real: matches on the server against real Spotify, shows *Matching X of N…*, lets you remove songs or search Spotify to add some, then makes a real Spotify playlist on Crossfade's account (ADR 0029). 10 links a day per account, checked on the server |
-| Playlists → Made by me | Real, in the database: rename, delete, and **Edit songs** after the link is sent (ADR 0031, ADR 0032). Delete doesn't remove the Spotify playlist yet |
-| Playlists → Sent to me | Real, but local: friends' links this browser has opened, newest first (ADR 0018, backlog S17, holding pen) |
+| Welcome screen | Real: shows once, the first time a signed-out visitor opens the app, with Sign in or Not now; never on a friend's link (ADR 0035, S21). `?demo=welcome` shows it again |
+| Playlists | One list (ADR 0034). Links you made, in the database: rename, delete, and **Edit songs** after the link is sent (ADR 0031, ADR 0032); delete doesn't remove the Spotify playlist yet. Friends' links this browser has opened, marked *Sent to you* (S17) |
 | Friend page `/p/<code>` | Real: anyone opens it with no sign-in and sees the songs and **Play in Spotify**, or *removed* after a delete. `/p/sample` is a sample playlist (ADR 0009) |
 | Friends | Empty for everyone: *No friends yet* (ADR 0022, backlog S13 holding pen) |
 | Profile icon → Account | Real: sign in with Google through Supabase Auth, see your name, email and photo, sign out (ADR 0019, S14) |

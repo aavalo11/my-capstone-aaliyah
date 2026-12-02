@@ -147,7 +147,7 @@
   Object.defineProperty(window.CrossfadeLinks, "KEY", { get: function () { return scoped(BASE_KEY); } });
 
   // Friends' links this browser has opened at p.html (ADR 0018, S17). One row per code,
-  // { code, title, track_count, matched, sample, artwork, owner, opened_at }, newest first.
+  // { code, title, track_count, matched, sample, artwork, owner, sender, opened_at }, newest first.
   // artwork and owner draw the row's cover and Playlist · owner line (ADR 0028); apple_name
   // tells a renamed link, which gets a drawn cover (ADR 0030).
   // TODO(W10): real data. Moves to the database with sender sign-in.
@@ -176,6 +176,7 @@
       matched: row.matched | 0, sample: !!row.sample,
       artwork: typeof row.artwork === "string" ? row.artwork : null, owner: typeof row.owner === "string" ? row.owner : null,
       apple_name: typeof row.apple_name === "string" ? row.apple_name : null, // ADR 0030: drawn cover when renamed
+      sender: typeof row.sender === "string" ? row.sender : null, // ADR 0034: "Sent to you by @name"
       opened_at: new Date().toISOString() });
     try { localStorage.setItem(scoped(RECEIVED_KEY), JSON.stringify(rows)); } catch (e) { throw fail("write-failed"); }
   }

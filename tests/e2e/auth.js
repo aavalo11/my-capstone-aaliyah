@@ -2,7 +2,7 @@
 // nothing reaches Google or Supabase. Run all checks with node tests/e2e/run.js, or:
 // node tests/e2e/auth.js http://127.0.0.1:8000
 const { chromium } = require("playwright");
-const { signedIn } = require("./signed-in");
+const { signedIn, pastWelcome } = require("./signed-in");
 const BASE = process.argv[2] || "http://127.0.0.1:8000";
 const URL1 = "https://music.apple.com/us/playlist/70-degrees-out/pl.u-LdbqEzvu2jzpe8D";
 const results = [];
@@ -19,7 +19,7 @@ const TOKEN_REPLY = {
   const browser = await chromium.launch();
   // Account also loads the profile (ADR 0020). These checks are about signing in, so nobody has one yet.
   const fresh = async () => {
-    const c = await browser.newContext();
+    const c = await pastWelcome(await browser.newContext());
     await c.route("**/rest/v1/profiles**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
     return { c, p: await c.newPage() };
   };
