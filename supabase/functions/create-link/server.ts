@@ -4,11 +4,15 @@
 //
 // Secrets (architecture §6), set with `supabase secrets set`:
 //   SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN
+//   YOUTUBE_API_KEY (ADR 0038; without it a YouTube link gets "not set up yet")
 // Given to every Edge Function by Supabase: SUPABASE_URL, SUPABASE_ANON_KEY,
 // SUPABASE_SERVICE_ROLE_KEY. The secret key never leaves the server.
 
 import { fetchPlaylist } from "./apple.ts";
 import { connectSpotify } from "./spotify.ts";
+import { searchITunes } from "./itunes.ts";
+import { readYouTube } from "./youtube.ts";
+import type { Service } from "./sources.ts";
 import { randomCode, type BuildStatus, type Db, type Deps, type Draft, type SavedLink } from "./build.ts";
 
 declare const Deno: { env: { get(name: string): string | undefined }; serve(h: (req: Request) => Promise<Response>): void };
@@ -100,13 +104,14 @@ export const realDb: Db = {
   },
   // ADR 0032: a sent link and its rows, for an edit.
   async getLink(code) {
-    const [l] = await rest("links?select=id,owner_id,spotify_playlist_id,deleted_at&code=eq." + q(code)) as
-      { id: number; owner_id: string; spotify_playlist_id: string; deleted_at: string | null }[];
+    const [l] = await rest("links?select=id,owner_id,destination,spotify_playlist_id,deleted_at&code=eq." + q(code)) as
+      { id: number; owner_id: string; destination: Service; spotify_playlist_id: string | null; deleted_at: string | null }[];
     if (!l) return null;
     const tracks = await rest("link_tracks?select=position,source_title,source_artist,isrc,tier,spotify_track_id," +
-      "spotify_title,spotify_artists,artwork_url,duration_ms,near_track_id,near_title,near_artists&link_id=eq." + l.id +
+      "spotify_title,spotify_artists,artwork_url,duration_ms,near_track_id,near_title,near_artists," +
+      "dest_id,dest_url,dest_title,dest_artists&link_id=eq." + l.id +
       "&order=position") as SavedLink["tracks"];
-    return { owner_id: l.owner_id, spotify_playlist_id: l.spotify_playlist_id, deleted: l.deleted_at !== null, tracks };
+    return { owner_id: l.owner_id, destination: l.destination, spotify_playlist_id: l.spotify_playlist_id, deleted: l.deleted_at !== null, tracks };
   },
   // One transaction (supabase/migrations: replace_link_tracks), so a friend never sees half an edit.
   async replaceLinkTracks(code, tracks, trackCount, matchedCount) {
@@ -121,6 +126,7 @@ export const realDb: Db = {
       body: JSON.stringify({
         code: link.code, owner_id: link.owner_id, title: link.title, source_url: link.source_url,
         apple_name: link.name, apple_owner: link.owner, artwork_url: link.artwork_url,
+        source: link.source, destination: link.destination,
         spotify_playlist_id: link.spotify_playlist_id, track_count: link.track_count, matched_count: link.matched_count,
       }),
     }) as { id: number }[];
@@ -137,6 +143,8 @@ export function realDeps(userId: string | null): Deps {
   return {
     userId,
     readApple: (url) => fetchPlaylist(url),
+    readYouTube: (listId) => readYouTube(listId, env("YOUTUBE_API_KEY")),
+    searchApple: (title, artist) => searchITunes(title, artist),
     connectSpotify: () => connectSpotify({
       clientId: env("SPOTIFY_CLIENT_ID"), clientSecret: env("SPOTIFY_CLIENT_SECRET"), refreshToken: env("SPOTIFY_REFRESH_TOKEN"),
     }),

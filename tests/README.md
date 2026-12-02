@@ -6,7 +6,7 @@ dependencies. Playwright is used only here (ADR 0011).
 | What | Covers | Needs | Run |
 |---|---|---|---|
 | `unit/` | `src/links-store.js`: create, list, rename, remove, every error it throws. `src/profiles-store.js`: the username, name and bio rules. `create-link/apple.ts`: link check and share-page reading, against a saved page in `fixtures/`. `create-link/match.ts`: PRD R2's close-match rule. `create-link/spotify.ts`: what a search sends, with a fake fetch. `create-link/build.ts`: all of create-link's steps 1–9, with the FAKE Spotify and database in `fakes/`. | Node 24 (it runs the `.ts` files directly) | `node --test tests/unit/*.test.js` |
-| `e2e/` | The link CRUD checks C1–C5, one check per fixed break-it bug, and `playlists.js`: opening a link's songs, Spotify links, friends' playlists, nothing unbuilt on screen. `auth.js`: Google sign-in, sign-out, the daily limit. `profile.js`: usernames and public profiles. `s7.js`: S7's four ACs, one check each (`docs/features/S7-tests.md`). All fake Supabase, so nothing reaches Google or the real database | Node, Python 3, Playwright | `node tests/e2e/run.js` |
+| `e2e/` | The link CRUD checks C1–C5, one check per fixed break-it bug, and `playlists.js`: opening a link's songs, Spotify links, friends' playlists, nothing unbuilt on screen. `auth.js`: Google sign-in, sign-out, the daily limit. `profile.js`: usernames and public profiles. `s7.js`: S7's four ACs, one check each (`docs/features/S7-tests.md`). `directions.js`: Send to, and links sent to Apple Music and YouTube Music (ADR 0038, S22). All fake Supabase, so nothing reaches Google or the real database | Node, Python 3, Playwright | `node tests/e2e/run.js` |
 
 ## First time only, for `e2e/`
 

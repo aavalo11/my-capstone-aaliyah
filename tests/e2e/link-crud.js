@@ -44,7 +44,8 @@ const URL2 = "https://music.apple.com/us/playlist/study-no-words/pl.u-0zZ1";
   await create(page, "   ", URL1);
   const e2 = await page.textContent("#title-error");
   const s0 = await store(page);
-  check("C1f", e1.includes("isn't an Apple Music") && e2 === "Give the playlist a name." && s0.length === 0,
+  // ADR 0038: a Spotify playlist link is told how to paste its songs instead.
+  check("C1f", e1.includes("Spotify doesn't let apps read a playlist link") && e2 === "Give the playlist a name." && s0.length === 0,
     `link error="${e1}" | name error="${e2}" | records=${s0.length}`);
 
   // C2e: empty and error

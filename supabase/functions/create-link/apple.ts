@@ -33,7 +33,7 @@ export type AppleTrack = {
   artistName: string; // the full string Apple shows, e.g. "DJ Snake & AlunaGeorge"
   primaryArtist: string; // first subtitleLinks entry, else artistName unchanged (R2)
   durationMs: number | null;
-  explicit: boolean; // only showExplicitBadge === true counts (R2)
+  explicit: boolean | null; // only showExplicitBadge === true counts (R2); null = the source doesn't say (YouTube, ADR 0038)
   artworkUrl: string | null; // 300 px cover on Apple's image CDN (ADR 0025)
 };
 

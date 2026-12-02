@@ -146,11 +146,27 @@ test("create keeps a match report's songs with the link, and rename keeps them",
   store.rename(made.code, "renamed");
   const saved = rows()[0];
   // ADR 0025 / 0026: the cover, owner, playlist, song covers, lengths and near versions are kept.
-  assert.deepEqual(saved.report, { sample: true, name: null, matched: 1, total: 2, owner: "Aaliyah Avalo", artwork: ART, spotify_playlist_id: "65q3ybp851nrVfF2WzOZez", tracks: [
-    { position: 1, title: "Babydoll", artist: "Dominic Fike", tier: "close", spotify: { id: "fake-1", title: "Babydoll", artists: "Dominic Fike" }, artwork: ART, duration_ms: 97960, near: null },
-    { position: 2, title: "Breathe", artist: "Malcolm Todd", tier: "unmatched", spotify: null, artwork: null, duration_ms: null, near: { id: "n1", title: "Breathe - Live", artists: "Malcolm Todd" } },
+  // ADR 0038: a report with no direction is Apple Music → Spotify.
+  assert.deepEqual(saved.report, { sample: true, name: null, matched: 1, total: 2, owner: "Aaliyah Avalo", artwork: ART, spotify_playlist_id: "65q3ybp851nrVfF2WzOZez",
+    from: "apple", to: "spotify", tracks: [
+    { position: 1, title: "Babydoll", artist: "Dominic Fike", tier: "close", spotify: { id: "fake-1", title: "Babydoll", artists: "Dominic Fike" }, artwork: ART, duration_ms: 97960, near: null, dest: null },
+    { position: 2, title: "Breathe", artist: "Malcolm Todd", tier: "unmatched", spotify: null, artwork: null, duration_ms: null, near: { id: "n1", title: "Breathe - Live", artists: "Malcolm Todd" }, dest: null },
   ] });
   assert.equal(saved.title, "renamed");
+});
+
+test("ADR 0038: a link sent to Apple Music keeps its direction and each song's Apple Music page", () => {
+  const { store, rows } = load();
+  const url = "https://music.apple.com/us/song/1657869393";
+  store.create("for apple", "spotify:tracks:x", { from: "spotify", to: "apple", tracks: [
+    { position: 1, title: "Kill Bill", artist: "SZA", tier: "close", spotify: null, dest: { id: "1657869393", title: "Kill Bill", artists: "SZA", url, extra: "dropped" } },
+    { position: 2, title: "Nobody Gets Me", artist: "SZA", tier: "unmatched", spotify: null, dest: { url: 7 } },
+  ] });
+  const r = rows()[0].report;
+  assert.equal(r.from, "spotify");
+  assert.equal(r.to, "apple");
+  assert.equal(r.spotify_playlist_id, null);
+  assert.deepEqual(r.tracks.map((t) => t.dest), [{ id: "1657869393", title: "Kill Bill", artists: "SZA", url }, null]);
 });
 
 test("create without a report saves no report, and delete drops it", () => {

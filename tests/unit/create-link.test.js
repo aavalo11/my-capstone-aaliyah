@@ -15,11 +15,15 @@ const BUILD = "11111111-1111-4111-8111-111111111111";
 const EXTRA = { id: "7yNf9YjeO5JXUE3JEBgnYc", uri: "spotify:track:7yNf9YjeO5JXUE3JEBgnYc", name: "Kill Bill",
   artists: [{ name: "SZA" }], duration_ms: 153946, explicit: true,
   album: { images: [{ url: "https://i.scdn.co/image/640", width: 640 }, { url: "https://i.scdn.co/image/300", width: 300 }, { url: "https://evil.example/64", width: 64 }] } };
+const NOT_LINK = "Paste an Apple Music or YouTube playlist link, or songs copied from Spotify.";
+const SPOTIFY_PLAYLIST = "Spotify doesn't let apps read a playlist link. On a computer, open the playlist in Spotify, select all its songs (Ctrl+A or ⌘A), copy them, and paste them here.";
 const T0 = Date.parse("2026-11-05T12:00:00Z");
 
 async function setup(opts = {}) {
   const build = await import("../../supabase/functions/create-link/build.ts");
   const apple = await import("../../supabase/functions/create-link/apple.ts");
+  const youtube = await import("../../supabase/functions/create-link/youtube.ts");
+  const itunes = await import("../../supabase/functions/create-link/itunes.ts");
   const { FakeSpotify, catalogFrom } = await import("../fakes/fake-spotify.mts");
   const { FakeDb } = await import("../fakes/fake-db.mts");
 
@@ -33,6 +37,8 @@ async function setup(opts = {}) {
   const slept = [];
   const logs = [];
   const appleCalls = [];
+  const youtubeCalls = [];
+  const itunesCalls = [];
   db.now = () => clock;
   const deps = {
     userId: "userId" in opts ? opts.userId : USER,
@@ -42,6 +48,17 @@ async function setup(opts = {}) {
       return playlist;
     },
     connectSpotify: () => spotify.connect(),
+    // ADR 0038: FAKE YouTube and iTunes. TODO(W10): real data.
+    readYouTube: async (listId) => {
+      youtubeCalls.push(listId);
+      if (opts.youtubeError) throw new youtube.YouTubeError(opts.youtubeError);
+      return opts.youtubePlaylist ?? playlist;
+    },
+    searchApple: async (title, artist) => {
+      itunesCalls.push(title + " / " + artist);
+      if (opts.itunesFail) throw new itunes.ITunesError(503, "fake down");
+      return (opts.itunesCatalog ?? []).filter((c) => c.name.toLowerCase() === title.toLowerCase());
+    },
     db,
     now: () => clock,
     sleep: async (ms) => { slept.push(ms); clock += ms; },
@@ -53,7 +70,7 @@ async function setup(opts = {}) {
   const match = (input = {}) => build.matchPlaylist({ link: LINK, build_id: BUILD, ...input }, deps);
   const publish = (input = {}) => build.publishLink({ build_id: BUILD, ...input }, deps);
   const search = (q) => build.searchSongs({ q }, deps);
-  return { build, apple, spotify, db, deps, run, match, publish, search, slept, logs, appleCalls, playlist, advance: (ms) => { clock += ms; } };
+  return { build, apple, spotify, db, deps, run, match, publish, search, slept, logs, appleCalls, youtubeCalls, itunesCalls, playlist, advance: (ms) => { clock += ms; } };
 }
 
 const noOutsideCalls = (s) => {
@@ -100,7 +117,13 @@ test("builds a link from the real 52-track page: playlist, report and saved rows
     tier: "unmatched", spotify_track_id: null, spotify_title: null, spotify_artists: null,
     artwork_url: saved.tracks[1].artwork_url, duration_ms: report.tracks[1].duration_ms,
     near_track_id: null, near_title: null, near_artists: null,
+    dest_id: null, dest_url: null, dest_title: null, dest_artists: null,
   });
+  // ADR 0038: an Apple link with no "to" is still Apple Music → Spotify.
+  assert.equal(saved.source, "apple");
+  assert.equal(saved.destination, "spotify");
+  assert.equal(report.from, "apple");
+  assert.equal(report.to, "spotify");
   // ADR 0025: the owner, the cover, and each song's cover and length travel with the link.
   assert.equal(saved.owner, "Aaliyah Avalo");
   assert.equal(saved.owner, report.owner);
@@ -189,9 +212,13 @@ test("Negative: signed out is rejected before any call or row, on match, search 
 
 test("Negative: a non-playlist or non-US link is rejected before any call or row", async () => {
   for (const [link, error] of [
-    ["", "That isn't an Apple Music playlist link."],
-    ["https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", "That isn't an Apple Music playlist link."],
-    ["https://music.apple.com/us/album/sos/1657869377", "That isn't an Apple Music playlist link."],
+    ["", NOT_LINK],
+    // ADR 0038: a Spotify playlist link gets told how to paste its songs instead.
+    ["https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", SPOTIFY_PLAYLIST],
+    ["https://open.spotify.com/album/4tZwfgrHOc3mvqYlEYSvVi", SPOTIFY_PLAYLIST],
+    ["https://music.apple.com/us/album/sos/1657869377", NOT_LINK],
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", NOT_LINK],
+    ["https://example.com/playlist?list=PL1234567890", NOT_LINK],
     ["https://music.apple.com/gb/playlist/late-train-home/pl.u-8aAVZ", "Crossfade only handles US Apple Music links."],
   ]) {
     const s = await setup();
@@ -654,4 +681,126 @@ test("if putting the playlist back also fails, the link and playlist are logged 
   const entry = s.logs.find((l) => l.event === "revert-failed");
   assert.equal(entry.data.code, s.code);
   assert.equal(entry.data.spotify_playlist_id, s.playlistId);
+});
+
+// --- ADR 0038: other directions ---
+
+const SID = (n) => "Sp0tifySong" + String(n).padStart(11, "0"); // 22 letters and digits
+const SPOTIFY_SONGS = [
+  { id: SID(1), uri: "spotify:track:" + SID(1), name: "Kill Bill", artists: [{ name: "SZA" }], duration_ms: 153946, explicit: true,
+    album: { images: [{ url: "https://i.scdn.co/image/300", width: 300 }] } },
+  { id: SID(2), uri: "spotify:track:" + SID(2), name: "Snooze", artists: [{ name: "SZA" }], duration_ms: 201800, explicit: true, album: { images: [] } },
+  { id: SID(3), uri: "spotify:track:" + SID(3), name: "Nobody Gets Me", artists: [{ name: "SZA" }], duration_ms: 180853, explicit: false, album: { images: [] } },
+];
+const PASTED = SPOTIFY_SONGS.map((c) => "https://open.spotify.com/track/" + c.id).join("\n");
+// iTunes has the first two, the right length and flag; "Nobody Gets Me" is missing.
+const ITUNES = [
+  { id: "1657869393", name: "Kill Bill", artists: [{ name: "SZA" }], duration_ms: 153947, explicit: true,
+    url: "https://music.apple.com/us/album/sos/1657869377?i=1657869393", artwork: null },
+  { id: "1657869394", name: "Snooze", artists: [{ name: "SZA" }], duration_ms: 201800, explicit: true,
+    url: "https://music.apple.com/us/album/sos/1657869377?i=1657869394", artwork: null },
+];
+
+test("Spotify songs → Apple Music: each song read, searched on Apple, the friend gets each song's page", async () => {
+  const s = await setup({ catalog: SPOTIFY_SONGS, itunesCatalog: ITUNES });
+  const out = await s.run({ link: PASTED, to: "apple" });
+  assert.equal(out.http, 200, JSON.stringify(out.body));
+  const { report } = out.body;
+  assert.equal(report.from, "spotify");
+  assert.equal(report.to, "apple");
+  assert.deepEqual(report.tracks.map((t) => [t.title, t.tier, t.dest?.url ?? null]), [
+    ["Kill Bill", "close", ITUNES[0].url],
+    ["Snooze", "close", ITUNES[1].url],
+    ["Nobody Gets Me", "unmatched", null],
+  ]);
+  assert.ok(report.tracks.every((t) => t.spotify === null));
+  // Spotify was only read from, never written to.
+  assert.deepEqual([...new Set(s.spotify.calls.map((c) => c.method))], ["connect", "getTrack"]);
+  assert.equal(s.spotify.playlists.size, 0);
+  assert.deepEqual(s.appleCalls, []);
+  assert.equal(s.itunesCalls.length, 3);
+  const [saved] = s.db.links;
+  assert.equal(saved.source, "spotify");
+  assert.equal(saved.destination, "apple");
+  assert.equal(saved.spotify_playlist_id, null);
+  assert.equal(saved.matched_count, 2);
+  assert.deepEqual(saved.tracks[0].dest_url, ITUNES[0].url);
+  assert.equal(saved.tracks[0].dest_id, "1657869393");
+  assert.equal(saved.tracks[2].dest_url, null);
+});
+
+test("Apple Music → YouTube Music: no search at all, every song gets a YouTube Music search button", async () => {
+  const s = await setup();
+  const out = await s.run({ to: "youtube" });
+  assert.equal(out.http, 200, JSON.stringify(out.body));
+  const { report } = out.body;
+  assert.equal(report.total, 52);
+  assert.equal(report.matched, 52);
+  assert.ok(report.tracks.every((t) => t.tier === "search" && t.dest.url.startsWith("https://music.youtube.com/search?q=")));
+  assert.equal(report.tracks[1].dest.url, "https://music.youtube.com/search?q=Breathe%20Malcolm%20Todd");
+  assert.equal(s.spotify.calls.length, 0, "Spotify was called");
+  assert.equal(s.itunesCalls.length, 0);
+  assert.equal(s.db.links[0].destination, "youtube");
+});
+
+test("YouTube → Spotify: the YouTube playlist is matched like an Apple one; no explicit flag means no explicit check", async () => {
+  const s = await setup({ catalog: SPOTIFY_SONGS, youtubePlaylist: { id: "PLabc1234567", name: "Road trip", trackCount: 2, owner: "Aaliyah",
+    artworkUrl: null, tracks: [
+      { position: 1, appleId: null, kind: "song", title: "Kill Bill", artistName: "SZA", primaryArtist: "SZA", durationMs: 154000, explicit: null, artworkUrl: null },
+      { position: 2, appleId: null, kind: "song", title: "Nobody Gets Me", artistName: "SZA", primaryArtist: "SZA", durationMs: 181000, explicit: null, artworkUrl: null },
+    ] } });
+  const out = await s.run({ link: "https://music.youtube.com/playlist?list=PLabc1234567" });
+  assert.equal(out.http, 200, JSON.stringify(out.body));
+  assert.deepEqual(s.youtubeCalls, ["PLabc1234567"]);
+  assert.deepEqual(out.body.report.tracks.map((t) => t.spotify?.id), [SID(1), SID(3)]);
+  const [[, pl]] = [...s.spotify.playlists];
+  assert.equal(pl.description, "Rebuilt from YouTube Music by Crossfade. 2 of 2 tracks matched.");
+});
+
+test("Negative: same app both ends, a YouTube problem, and an unknown destination", async () => {
+  let s = await setup();
+  assert.deepEqual(await s.run({ to: "apple" }), { http: 400, body: { error: "That's already an Apple Music playlist. Pick a different app to send it to." } });
+  assert.deepEqual(await s.run({ to: "tidal" }), { http: 400, body: { error: NOT_LINK } });
+  assert.deepEqual(await s.run({ link: PASTED }), { http: 400, body: { error: "That's already a Spotify playlist. Pick a different app to send it to." } });
+  noOutsideCalls(s);
+  for (const [kind, http, error] of [
+    ["not-set-up", 503, "YouTube playlists aren't set up on Crossfade yet."],
+    ["not-shared", 422, "YouTube wouldn't share this playlist. Check that it's public or unlisted."],
+    ["youtube-failed", 502, "Something failed on YouTube's side. Nothing was sent. Try again."],
+  ]) {
+    s = await setup({ youtubeError: kind });
+    assert.deepEqual(await s.run({ link: "https://www.youtube.com/playlist?list=PLabc1234567" }), { http, body: { error } }, kind);
+    assert.equal(s.spotify.calls.length, 0, kind);
+    assert.equal(s.db.links.length, 0, kind);
+  }
+});
+
+test("Negative: iTunes down, or a copied Spotify song that doesn't exist, sends nothing", async () => {
+  let s = await setup({ catalog: SPOTIFY_SONGS, itunesFail: true });
+  assert.deepEqual(await s.run({ link: PASTED, to: "apple" }), { http: 502, body: { error: "Something failed on Apple Music's side. Nothing was sent. Try again." } });
+  assert.equal(s.db.links.length, 0);
+  s = await setup({ catalog: SPOTIFY_SONGS.slice(1), itunesCatalog: ITUNES });
+  assert.deepEqual(await s.run({ link: PASTED, to: "apple" }), { http: 422, body: { error: NOT_LINK } });
+  assert.equal(s.db.links.length, 0);
+});
+
+test("an Apple Music link: songs can be removed, not added, and Spotify is never touched", async () => {
+  const s = await setup({ catalog: SPOTIFY_SONGS, itunesCatalog: ITUNES });
+  // Publishing with an added song is refused; removing one is fine.
+  await s.match({ link: PASTED, to: "apple" });
+  assert.deepEqual(await s.publish({ add: [EXTRA.id] }), { http: 400, body: { error: "Songs can only be added to playlists sent to Spotify." } });
+  const out = await s.publish({ remove: [3] });
+  assert.equal(out.http, 200, JSON.stringify(out.body));
+  assert.equal(out.body.report.total, 2);
+  const code = out.body.code;
+  const calls = s.spotify.calls.length;
+
+  const edit = (input) => s.build.editLink({ code, ...input }, s.deps);
+  assert.deepEqual(await edit({ add: [EXTRA.id] }), { http: 400, body: { error: "Songs can only be added to playlists sent to Spotify." } });
+  const e = await edit({ remove: [0] });
+  assert.equal(e.http, 200, JSON.stringify(e.body));
+  assert.deepEqual(s.db.links[0].tracks.map((t) => [t.position, t.source_title]), [[0, "Snooze"]]);
+  assert.equal(s.db.links[0].matched_count, 1);
+  assert.deepEqual(await edit({ remove: [0] }), { http: 422, body: { error: EDIT_ERR.empty } });
+  assert.equal(s.spotify.calls.length, calls, "Spotify was called by an Apple Music edit");
 });

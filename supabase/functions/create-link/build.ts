@@ -7,10 +7,16 @@
 //   publishLink    the sender's edits applied to the draft, then R4's playlist and the link.
 //   createLink     match, then publish with no edits (the dry run, and most tests).
 //   editLink       the sender's edits to a link already sent: the playlist and the rows (ADR 0032).
+//
+// ADR 0038: the playlist can come from Apple Music, YouTube, or songs copied from Spotify, and go
+// to Spotify (a real playlist), Apple Music (each song's page) or YouTube Music (a search per song).
 
-import { AppleError, MAX_TRACKS, parseAppleLink, type ApplePlaylist, type AppleTrack } from "./apple.ts";
+import { AppleError, MAX_TRACKS, type ApplePlaylist, type AppleTrack } from "./apple.ts";
 import { pickClose, type SpotifyCandidate } from "./match.ts";
 import { SpotifyError, type SpotifyCandidateRaw, type SpotifyPort } from "./spotify.ts";
+import { ITunesError, type AppleCandidate } from "./itunes.ts";
+import { YouTubeError } from "./youtube.ts";
+import { SERVICE_NAME, SourceError, parseDestination, parseSource, youtubeSearchUrl, type Service, type Source } from "./sources.ts";
 
 export const RATE_LIMIT = 20; // builds per account per rolling hour (R6)
 export const HOUR_MS = 60 * 60 * 1000;
@@ -24,7 +30,12 @@ export const NAME_MAX = 100; // code points (architecture §5)
 
 export const MSG = {
   signIn: "Sign in to make a link.",
-  notPlaylist: "That isn't an Apple Music playlist link.",
+  notPlaylist: "Paste an Apple Music or YouTube playlist link, or songs copied from Spotify.",
+  spotifyPlaylist: "Spotify doesn't let apps read a playlist link. On a computer, open the playlist in Spotify, select all its songs (Ctrl+A or ⌘A), copy them, and paste them here.",
+  sameService: (s: string) => "That's already " + (/^[AEIOU]/.test(s) ? "an " : "a ") + s + " playlist. Pick a different app to send it to.",
+  youtubeOff: "YouTube playlists aren't set up on Crossfade yet.",
+  youtubeNotShared: "YouTube wouldn't share this playlist. Check that it's public or unlisted.",
+  noEditAdd: "Songs can only be added to playlists sent to Spotify.",
   notUs: "Crossfade only handles US Apple Music links.",
   notShared: "Apple Music wouldn't share this playlist. Check that it's shared by link.",
   empty: "This playlist is empty.",
@@ -39,7 +50,7 @@ export const MSG = {
   badSearch: "Type a song or an artist to search.",
   linkGone: "That link isn't one of yours, or it was deleted.",
   noChange: "There's nothing to change.",
-  failed: (side: "Apple Music" | "Spotify" | "Crossfade") => "Something failed on " + side + "'s side. Nothing was sent. Try again.",
+  failed: (side: "Apple Music" | "Spotify" | "YouTube" | "Crossfade") => "Something failed on " + side + "'s side. Nothing was sent. Try again.",
 };
 
 export type BuildStatus = "running" | "matched" | "ok" | "failed";
@@ -56,19 +67,22 @@ export type Db = {
   linksSince(ownerId: string, sinceMs: number): Promise<number>;
   saveLink(link: SavedLink): Promise<void>; // links + link_tracks; nothing half-saved
   // ADR 0032: a sent link and its rows, or null; then its rows swapped in one transaction.
-  getLink(code: string): Promise<{ owner_id: string; spotify_playlist_id: string; deleted: boolean; tracks: SavedLink["tracks"] } | null>;
+  getLink(code: string): Promise<{ owner_id: string; destination: Service; spotify_playlist_id: string | null; deleted: boolean; tracks: SavedLink["tracks"] } | null>;
   replaceLinkTracks(code: string, tracks: SavedLink["tracks"], trackCount: number, matchedCount: number): Promise<void>;
 };
 
-export type Tier = "exact" | "close" | "unmatched" | "added";
+// "search": a YouTube Music button that opens its search; nothing was matched (ADR 0038).
+export type Tier = "exact" | "close" | "unmatched" | "added" | "search";
 
 export type SavedLink = {
   code: string;
   owner_id: string;
   title: string; // the sender's name for it
   source_url: string;
-  name: string; // the Apple playlist's name
-  spotify_playlist_id: string;
+  name: string; // the source playlist's name
+  source: Service; // ADR 0038
+  destination: Service;
+  spotify_playlist_id: string | null; // only when destination is spotify
   track_count: number; // rows on the link
   matched_count: number; // rows in the Spotify playlist
   owner: string | null; // Apple display name (ADR 0025)
@@ -87,12 +101,18 @@ export type SavedLink = {
     near_track_id: string | null; // ADR 0026, unmatched rows only
     near_title: string | null;
     near_artists: string | null;
+    dest_id: string | null; // ADR 0038: the Apple Music song id, for an Apple Music link
+    dest_url: string | null; // where the friend's button goes on Apple Music or YouTube Music
+    dest_title: string | null;
+    dest_artists: string | null;
   }[];
 };
 
 export type Deps = {
   userId: string | null; // the signed-in sender, from their Google session (ADR 0019, 0029)
   readApple(link: string): Promise<ApplePlaylist>;
+  readYouTube(listId: string): Promise<ApplePlaylist>; // ADR 0038, same shape as Apple's
+  searchApple(title: string, artist: string): Promise<AppleCandidate[]>;
   connectSpotify(): Promise<SpotifyPort>;
   db: Db;
   now(): number;
@@ -111,15 +131,18 @@ export type ReportRow = {
   artwork: string | null; // ADR 0025
   duration_ms: number | null;
   near: { id: string; title: string; artists: string } | null; // ADR 0026
+  // ADR 0038: the song on Apple Music or YouTube Music (spotify is null there).
+  dest?: { id: string | null; title: string; artists: string; url: string } | null;
 };
 export type Report = {
+  from?: Service; to?: Service; // missing on drafts made before ADR 0038: apple → spotify
   name: string; owner: string | null; artwork: string | null;
   matched: number; total: number; tracks: ReportRow[];
 };
 
 export type Outcome<B> = { http: 200; body: B } | { http: number; body: { error: string } };
 export type MatchOutcome = Outcome<{ build_id: string; report: Report; publishable: boolean }>;
-export type PublishOutcome = Outcome<{ code: string; report: Report; spotify_playlist_id: string }>;
+export type PublishOutcome = Outcome<{ code: string; report: Report; spotify_playlist_id: string | null }>;
 export type LinkOutcome = Outcome<{ code: string | null; report: Report }>;
 export type SongResult = { id: string; title: string; artists: string; artwork: string | null; duration_ms: number | null; explicit: boolean };
 export type SearchOutcome = Outcome<{ songs: SongResult[] }>;
@@ -152,26 +175,31 @@ function linkTitle(given: unknown, appleName: string): string {
   return t === "" ? playlistName(appleName) : t;
 }
 
-const describe = (matched: number, total: number) =>
-  "Rebuilt from Apple Music by Crossfade. " + matched + " of " + total + " tracks matched.";
+const describe = (from: Service, matched: number, total: number) =>
+  "Rebuilt from " + SERVICE_NAME[from] + " by Crossfade. " + matched + " of " + total + " tracks matched.";
 
 // ---------- matchPlaylist: R1 steps 2–7 ----------
 
-export async function matchPlaylist(input: { link?: unknown; build_id?: unknown }, deps: Deps): Promise<MatchOutcome> {
+export async function matchPlaylist(input: { link?: unknown; build_id?: unknown; to?: unknown }, deps: Deps): Promise<MatchOutcome> {
   const started = deps.now();
 
   // 1. Signed in. The Edge Function has already checked the session; no user, no build.
   const owner = deps.userId;
   if (!owner) return fail(401, MSG.signIn);
 
-  // 2. Link format.
-  let source: { id: string; url: string };
+  // 2. What was pasted, and where it's going (ADR 0038).
+  let source: Source;
   try {
-    source = parseAppleLink(String(input.link ?? ""));
+    source = parseSource(String(input.link ?? ""));
   } catch (e) {
-    if (e instanceof AppleError) return fail(400, e.kind === "not-us" ? MSG.notUs : MSG.notPlaylist);
-    throw e;
+    if (!(e instanceof SourceError)) throw e;
+    return fail(400, e.kind === "spotify-playlist" ? MSG.spotifyPlaylist : e.kind === "not-us" ? MSG.notUs
+      : e.kind === "too-many" ? MSG.tooMany : MSG.notPlaylist);
   }
+  const to = parseDestination(input.to, source.from);
+  // No choice means Spotify, so pasted Spotify songs with no choice are "already Spotify" too.
+  const asked = input.to === undefined || input.to === null || input.to === "" ? "spotify" : input.to;
+  if (!to) return fail(400, asked === source.from ? MSG.sameService(SERVICE_NAME[source.from]) : MSG.notPlaylist);
 
   // 3–4. Rate limit, then the builds row. From here on the build counts (R6).
   const buildId = typeof input.build_id === "string" && UUID.test(input.build_id) ? input.build_id : deps.newBuildId();
@@ -192,49 +220,86 @@ export async function matchPlaylist(input: { link?: unknown; build_id?: unknown 
     deps.db.updateBuild(buildId, fields).catch((e) => deps.log("db", { step: "progress", error: String(e) }));
   const stop = async <T>(out: T) => { await progress({ status: "failed" }); return out; };
 
-  // 5. Apple.
+  // Spotify is needed to read copied Spotify songs and to match into Spotify, and is only asked
+  // once the source has been read, so a bad Apple or YouTube link never reaches it.
+  let spotify: SpotifyPort | null = null;
+  const connect = async (): Promise<boolean> => {
+    if (spotify) return true;
+    try {
+      spotify = await deps.connectSpotify();
+      return true;
+    } catch (e) {
+      deps.log("spotify", { step: "token", ...spotifyInfo(e) });
+      return false;
+    }
+  };
+  if (source.from === "spotify" && !(await connect())) return stop(fail(502, MSG.failed("Spotify")));
+
+  // 5. Read the source.
   let playlist: ApplePlaylist;
   try {
-    playlist = await deps.readApple(source.url);
+    playlist = source.from === "apple" ? await deps.readApple(source.url)
+      : source.from === "youtube" ? await deps.readYouTube(source.listId)
+      : await spotifySongs(source.ids, spotify!, deps, started);
   } catch (e) {
-    if (!(e instanceof AppleError)) throw e;
-    deps.log("apple", { kind: e.kind, detail: e.detail });
-    const msg = e.kind === "not-shared" ? MSG.notShared : e.kind === "empty" ? MSG.empty
-      : e.kind === "too-many" ? MSG.tooMany : e.kind === "not-us" ? MSG.notUs
-      : e.kind === "not-playlist" ? MSG.notPlaylist : MSG.failed("Apple Music");
-    return stop(fail(e.kind === "apple-failed" ? 502 : 422, msg));
+    if (e instanceof AppleError) {
+      deps.log("apple", { kind: e.kind, detail: e.detail });
+      const msg = e.kind === "not-shared" ? MSG.notShared : e.kind === "empty" ? MSG.empty
+        : e.kind === "too-many" ? MSG.tooMany : e.kind === "not-us" ? MSG.notUs
+        : e.kind === "not-playlist" ? MSG.notPlaylist : MSG.failed("Apple Music");
+      return stop(fail(e.kind === "apple-failed" ? 502 : 422, msg));
+    }
+    if (e instanceof YouTubeError) {
+      deps.log("youtube", { kind: e.kind, detail: e.detail });
+      const msg = e.kind === "not-shared" ? MSG.youtubeNotShared : e.kind === "empty" ? MSG.empty
+        : e.kind === "too-many" ? MSG.tooMany : e.kind === "not-set-up" ? MSG.youtubeOff : MSG.failed("YouTube");
+      return stop(fail(e.kind === "youtube-failed" ? 502 : e.kind === "not-set-up" ? 503 : 422, msg));
+    }
+    if (e instanceof SpotifyError) {
+      deps.log("spotify", { step: "read-songs", ...spotifyInfo(e) });
+      return stop(fail(e.status === 404 || e.status === 400 ? 422 : 502, e.status === 404 || e.status === 400 ? MSG.notPlaylist : MSG.failed("Spotify")));
+    }
+    throw e;
   }
   if (playlist.tracks.length === 0) return stop(fail(422, MSG.empty));
   if (playlist.tracks.length > MAX_TRACKS) return stop(fail(422, MSG.tooMany));
   const total = playlist.tracks.length;
+  if (to === "spotify" && !(await connect())) return stop(fail(502, MSG.failed("Spotify")));
   await progress({ total, done: 0 });
 
-  // 6. Match, 5 searches at a time, each retried once on a timeout or 429.
-  let spotify: SpotifyPort;
-  try {
-    spotify = await deps.connectSpotify();
-  } catch (e) {
-    deps.log("spotify", { step: "token", ...spotifyInfo(e) });
-    return stop(fail(502, MSG.failed("Spotify")));
-  }
-
-  const results: ReturnType<typeof pickClose>[] = new Array(total);
+  // 6. Match into the destination, 5 searches at a time, each retried once on a timeout or 429.
+  //    YouTube Music isn't searched: each song gets a button to its search (ADR 0038).
+  const results: Matched[] = new Array(total);
   let done = 0;
   try {
-    await pool(playlist.tracks, SEARCHES_AT_ONCE, async (t, i) => {
-      results[i] = t.kind === "song"
-        ? pickClose(t, (await withRetry(() => spotify.search(t.title, t.primaryArtist), deps, started)) as SpotifyCandidate[])
-        : pickClose(t, []); // a music video: unmatched, no search
+    await pool(playlist.tracks, to === "youtube" ? total || 1 : SEARCHES_AT_ONCE, async (t, i) => {
+      if (to === "youtube") {
+        results[i] = { tier: "search", dest: { id: null, title: t.title, artists: t.artistName, url: youtubeSearchUrl(t.title, t.primaryArtist) } };
+      } else if (t.kind !== "song") {
+        results[i] = pickClose(t, []); // a music video: unmatched, no search
+      } else if (to === "spotify") {
+        results[i] = pickClose(t, (await withRetry(() => spotify!.search(t.title, t.primaryArtist), deps, started)) as SpotifyCandidate[]);
+      } else {
+        const found = await deps.searchApple(t.title, t.primaryArtist);
+        const r = pickClose(t, found);
+        const c = r.tier === "close" ? r.candidate as AppleCandidate : null;
+        results[i] = c ? { tier: "close", dest: { id: c.id, title: c.name, artists: c.artists.map((a) => a.name).join(", "), url: c.url } }
+          : { tier: "unmatched" };
+      }
       done++;
       await progress({ done });
     });
   } catch (e) {
+    if (e instanceof ITunesError) {
+      deps.log("itunes", { status: e.status, detail: e.detail });
+      return stop(fail(502, MSG.failed("Apple Music")));
+    }
     deps.log("spotify", { step: "search", ...spotifyInfo(e) });
     if (!(e instanceof SpotifyError)) throw e;
     return stop(fail(502, MSG.failed("Spotify")));
   }
 
-  const report = toReport(playlist, results);
+  const report = toReport(playlist, results, source.from, to);
 
   // 7. Save the draft. Zero matched can still be published if the sender adds songs, so the
   // draft is kept either way; `publishable` tells Create whether one tap is enough.
@@ -305,6 +370,26 @@ export async function publishLink(
   const positions = new Set(matched.tracks.map((t) => t.position));
   if (!remove.every((p) => positions.has(p as number))) return fail(400, MSG.badEdit);
   const removed = new Set(remove as number[]);
+  const from = matched.from ?? "apple", to = matched.to ?? "spotify";
+
+  // ADR 0038: Apple Music and YouTube Music links are a list of buttons, not a playlist on an
+  // account, so publishing only saves the link. Songs can be removed, not added (search is Spotify's).
+  if (to !== "spotify") {
+    if (add.length) return fail(400, MSG.noEditAdd);
+    const report = editReport(matched, removed, []);
+    if (!report.tracks.some((t) => t.dest)) return fail(422, MSG.nothingLeft);
+    const title = linkTitle(input.title, matched.name);
+    const code = deps.randomCode();
+    try {
+      await deps.db.saveLink(toSaved(code, owner, title, source_url, null, report));
+    } catch (e) {
+      deps.log("db", { step: "save", error: String(e) });
+      return fail(500, MSG.failed("Crossfade"));
+    }
+    await deps.db.updateBuild(buildId, { status: "ok" }).catch((e) => deps.log("db", { step: "progress", error: String(e) }));
+    deps.log("built", { build_id: buildId, from, to, matched: report.matched, removed: removed.size, ms: deps.now() - started });
+    return { http: 200, body: { code, report, spotify_playlist_id: null } };
+  }
 
   let spotify: SpotifyPort;
   try {
@@ -339,7 +424,7 @@ export async function publishLink(
   const uris = inPlaylist.map((t) => "spotify:track:" + t.spotify!.id);
   let playlistId: string;
   try {
-    playlistId = (await withRetry(() => spotify.createPlaylist(title, describe(report.matched, report.total)), deps, started)).id;
+    playlistId = (await withRetry(() => spotify.createPlaylist(title, describe(from, report.matched, report.total)), deps, started)).id;
   } catch (e) {
     deps.log("spotify", { step: "create", ...spotifyInfo(e) });
     if (!(e instanceof SpotifyError)) throw e;
@@ -406,6 +491,22 @@ export async function editLink(input: { code?: unknown; remove?: unknown; add?: 
   if (!remove.every((p) => positions.has(p as number))) return fail(400, MSG.badEdit);
   const removed = new Set(remove as number[]);
 
+  // ADR 0038: an Apple Music or YouTube Music link has no playlist to change, only its rows.
+  if (link.destination !== "spotify") {
+    if (add.length) return fail(400, MSG.noEditAdd);
+    const rows = link.tracks.filter((t) => !removed.has(t.position)).map((t, i) => ({ ...t, position: i }));
+    const usable = rows.filter((t) => t.dest_url).length;
+    if (usable === 0) return fail(422, MSG.nothingLeft);
+    try {
+      await deps.db.replaceLinkTracks(code, rows, rows.length, usable);
+    } catch (e) {
+      deps.log("db", { step: "edit-save", error: String(e) });
+      return fail(500, MSG.failed("Crossfade"));
+    }
+    deps.log("edited", { code, removed: removed.size, added: 0, ms: deps.now() - started });
+    return { http: 200, body: { code, tracks: rows } };
+  }
+
   let spotify: SpotifyPort;
   try {
     spotify = await deps.connectSpotify();
@@ -433,6 +534,7 @@ export async function editLink(input: { code?: unknown; remove?: unknown; add?: 
       position: 0, source_title: s.title, source_artist: s.artists, isrc: null, tier: "added" as Tier,
       spotify_track_id: s.id, spotify_title: s.title, spotify_artists: s.artists,
       artwork_url: s.artwork, duration_ms: s.duration_ms, near_track_id: null, near_title: null, near_artists: null,
+      dest_id: null, dest_url: null, dest_title: null, dest_artists: null,
     })),
   ].map((t, i) => ({ ...t, position: i }));
   const uris = rows.filter((t) => t.spotify_track_id).map((t) => "spotify:track:" + t.spotify_track_id);
@@ -441,7 +543,7 @@ export async function editLink(input: { code?: unknown; remove?: unknown; add?: 
 
   // Spotify first: if it refuses, nothing has changed anywhere.
   try {
-    await withRetry(() => spotify.replaceTracks(link!.spotify_playlist_id, uris), deps, started);
+    await withRetry(() => spotify.replaceTracks(link!.spotify_playlist_id!, uris), deps, started);
   } catch (e) {
     deps.log("spotify", { step: "replace", ...spotifyInfo(e) });
     if (!(e instanceof SpotifyError)) throw e;
@@ -454,7 +556,7 @@ export async function editLink(input: { code?: unknown; remove?: unknown; add?: 
   } catch (e) {
     deps.log("db", { step: "edit-save", error: String(e) });
     try {
-      await spotify.replaceTracks(link.spotify_playlist_id, before);
+      await spotify.replaceTracks(link.spotify_playlist_id!, before);
     } catch (e2) {
       deps.log("revert-failed", { code, spotify_playlist_id: link.spotify_playlist_id, ...spotifyInfo(e2) }); // fix by hand
     }
@@ -466,7 +568,7 @@ export async function editLink(input: { code?: unknown; remove?: unknown; add?: 
 
 // ---------- createLink: match, then publish with no edits ----------
 
-export async function createLink(input: { link?: unknown; build_id?: unknown; title?: unknown }, deps: Deps): Promise<LinkOutcome> {
+export async function createLink(input: { link?: unknown; build_id?: unknown; title?: unknown; to?: unknown }, deps: Deps): Promise<LinkOutcome> {
   const m = await matchPlaylist(input, deps);
   if (m.http !== 200 || "error" in m.body) return m as LinkOutcome;
   // R1: zero matched shows the report, creates nothing and issues no link.
@@ -521,21 +623,39 @@ function toSong(c: SpotifyCandidateRaw): SongResult {
   return { ...brief(c), artwork: spotifyArt(c), duration_ms: typeof c.duration_ms === "number" ? c.duration_ms : null, explicit: c.explicit === true };
 }
 
-function toReport(p: ApplePlaylist, results: ReturnType<typeof pickClose>[]): Report {
+// One song's result: a Spotify match (R2, with ADR 0026's near version), or a song on Apple
+// Music / a YouTube Music search button (ADR 0038).
+type Matched = ReturnType<typeof pickClose> | { tier: "close" | "search"; dest: NonNullable<ReportRow["dest"]> } | { tier: "unmatched" };
+
+// ADR 0038: songs copied from Spotify, looked up one by one, in the order they were pasted.
+async function spotifySongs(ids: string[], spotify: SpotifyPort, deps: Deps, started: number): Promise<ApplePlaylist> {
+  const raw: SpotifyCandidateRaw[] = new Array(ids.length);
+  await pool(ids, SEARCHES_AT_ONCE, async (id, i) => { raw[i] = await withRetry(() => spotify.getTrack(id), deps, started); });
+  const tracks: AppleTrack[] = raw.map((c, i) => ({
+    position: i + 1, appleId: null, kind: "song", title: c.name, artistName: c.artists.map((a) => a.name).join(", "),
+    primaryArtist: c.artists[0]?.name ?? "", durationMs: typeof c.duration_ms === "number" ? c.duration_ms : null,
+    explicit: c.explicit === true, artworkUrl: spotifyArt(c),
+  }));
+  return { id: "spotify-songs", name: "Songs from Spotify", trackCount: tracks.length, owner: null, artworkUrl: tracks[0]?.artworkUrl ?? null, tracks };
+}
+
+function toReport(p: ApplePlaylist, results: Matched[], from: Service, to: Service): Report {
   const tracks = p.tracks.map((t: AppleTrack, i): ReportRow => {
     const r = results[i];
+    const spotifyMatch = "candidate" in r && r.tier === "close" && to === "spotify" ? brief(r.candidate) : null;
     return {
       position: t.position,
       title: t.title,
       artist: t.artistName,
       tier: r.tier,
-      spotify: r.tier === "close" ? brief(r.candidate) : null,
+      spotify: spotifyMatch,
       artwork: t.artworkUrl ?? null,
       duration_ms: t.durationMs,
-      near: r.tier === "unmatched" && r.near ? brief(r.near) : null,
+      near: r.tier === "unmatched" && "near" in r && r.near ? brief(r.near) : null,
+      dest: "dest" in r ? r.dest : null,
     };
   });
-  return { name: p.name, owner: p.owner ?? null, artwork: p.artworkUrl ?? null, matched: tracks.filter((t) => t.tier !== "unmatched").length, total: tracks.length, tracks };
+  return { from, to, name: p.name, owner: p.owner ?? null, artwork: p.artworkUrl ?? null, matched: tracks.filter((t) => t.tier !== "unmatched").length, total: tracks.length, tracks };
 }
 
 // The draft with the sender's edits: removed rows dropped, added songs after the rest.
@@ -550,18 +670,20 @@ function editReport(draft: Report, removed: Set<number>, added: SongResult[]): R
   return { ...draft, matched: kept.filter((t) => t.tier !== "unmatched").length, total: kept.length, tracks: [...kept, ...extra] };
 }
 
-function toSaved(code: string, ownerId: string, title: string, url: string, playlistId: string, report: Report): SavedLink {
+function toSaved(code: string, ownerId: string, title: string, url: string, playlistId: string | null, report: Report): SavedLink {
   return {
     code,
     owner_id: ownerId,
     title,
     source_url: url,
     name: playlistName(report.name),
+    source: report.from ?? "apple",
+    destination: report.to ?? "spotify",
     spotify_playlist_id: playlistId,
     owner: report.owner,
     artwork_url: report.artwork,
     track_count: report.tracks.length,
-    matched_count: report.tracks.filter((t) => t.spotify !== null).length,
+    matched_count: report.tracks.filter((t) => t.spotify !== null || !!t.dest).length,
     tracks: report.tracks.map((row, i) => ({
       position: i,
       source_title: row.title,
@@ -576,6 +698,10 @@ function toSaved(code: string, ownerId: string, title: string, url: string, play
       near_track_id: row.near?.id ?? null,
       near_title: row.near?.title ?? null,
       near_artists: row.near?.artists ?? null,
+      dest_id: row.dest?.id ?? null,
+      dest_url: row.dest?.url ?? null,
+      dest_title: row.dest?.title ?? null,
+      dest_artists: row.dest?.artists ?? null,
     })),
   };
 }

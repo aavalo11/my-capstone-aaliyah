@@ -4,7 +4,7 @@
 
 ```
 node --test tests/unit/*.test.js     # 112 unit tests, no install, ~1 s
-node tests/e2e/run.js                # 8 browser files, 72 checks (Playwright, tests/README.md)
+node tests/e2e/run.js                # 11 browser files, 109 checks (Playwright, tests/README.md)
 ```
 
 "The whole suite" means both. They test different things: the unit tests cover the matching

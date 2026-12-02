@@ -108,10 +108,12 @@
       var brief = function (s) { return s ? { id: s.id, title: s.title, artists: s.artists } : null; };
       link.report = { sample: !!report.sample, name: typeof report.name === "string" ? report.name : null, matched: report.matched, total: report.total,
         owner: report.owner || null, artwork: report.artwork || null, spotify_playlist_id: report.spotify_playlist_id || null,
+        from: report.from || "apple", to: report.to || "spotify", // ADR 0038
         tracks: report.tracks.map(function (t) {
           return { position: t.position, title: t.title, artist: t.artist, tier: t.tier,
             spotify: brief(t.spotify), artwork: t.artwork || null,
-            duration_ms: typeof t.duration_ms === "number" ? t.duration_ms : null, near: brief(t.near) };
+            duration_ms: typeof t.duration_ms === "number" ? t.duration_ms : null, near: brief(t.near),
+            dest: t.dest && typeof t.dest.url === "string" ? { id: t.dest.id || null, title: t.dest.title, artists: t.dest.artists, url: t.dest.url } : null };
         }) };
     }
     rows.push(link);
@@ -177,6 +179,7 @@
       artwork: typeof row.artwork === "string" ? row.artwork : null, owner: typeof row.owner === "string" ? row.owner : null,
       apple_name: typeof row.apple_name === "string" ? row.apple_name : null, // ADR 0030: drawn cover when renamed
       sender: typeof row.sender === "string" ? row.sender : null, // ADR 0034: "Sent to you by @name"
+      destination: row.destination === "apple" || row.destination === "youtube" ? row.destination : "spotify", // ADR 0038
       opened_at: new Date().toISOString() });
     try { localStorage.setItem(scoped(RECEIVED_KEY), JSON.stringify(rows)); } catch (e) { throw fail("write-failed"); }
   }

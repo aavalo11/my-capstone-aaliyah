@@ -80,9 +80,9 @@
       '<div class="home">' +
         '<section class="hero span-all">' +
           "<h1>Send a playlist</h1>" +
-          '<p class="muted">Paste an Apple Music playlist link. Your friend gets one link that plays in Spotify.</p>' +
+          '<p class="muted">Paste a playlist from Apple Music or YouTube, or songs from Spotify. Your friend gets one link for the app they use.</p>' +
           '<form class="hero-form" id="hero-form" novalidate>' +
-            '<input id="hero-link" type="url" inputmode="url" autocomplete="off" aria-label="Apple Music playlist link" placeholder="https://music.apple.com/us/playlist/…">' +
+            '<input id="hero-link" type="url" inputmode="url" autocomplete="off" aria-label="Playlist link" placeholder="Apple Music or YouTube playlist link">' +
             '<button class="btn" type="submit">Continue</button>' +
           "</form>" +
           '<div class="field-error" id="hero-error" role="alert"></div>' +
@@ -120,7 +120,7 @@
     document.getElementById("hero-form").onsubmit = function (e) {
       e.preventDefault();
       var link = document.getElementById("hero-link").value;
-      var problem = checkAppleLink(link);
+      var problem = checkSource(link).error;
       if (problem) { document.getElementById("hero-error").textContent = problem; return; }
       storage("crossfade-prefill", link.trim());
       location.hash = "#/create";
@@ -205,8 +205,9 @@
         var report = Object.assign({ tracks: [] }, mine && mine.report, {
           name: sv.apple_name || (mine && mine.report && mine.report.name) || null,
           owner: sv.owner || null, artwork: sv.artwork_url || null, spotify_playlist_id: sv.spotify_playlist_id || null,
+          from: sv.source || "apple", to: sv.destination || "spotify", // ADR 0038
         });
-        return { code: sv.code, title: sv.title, apple_url: sv.apple_url, created_at: sv.created_at, updated_at: sv.updated_at,
+        return { code: sv.code, title: sv.title, apple_url: sv.apple_url, created_at: sv.created_at, updated_at: sv.updated_at, destination: report.to,
           server: true, track_count: sv.track_count, matched_count: sv.matched_count, report: report };
       });
       // A copy marked server but missing online was deleted there (or on another device): not listed.
@@ -223,7 +224,7 @@
     var rows = [];
     try { rows = window.CrossfadeReceived.list(); } catch (e) { rows = []; }
     return rows.filter(function (r) { return !mine[r.code]; }).map(function (r) {
-      return { code: r.code, title: r.title, created_at: r.opened_at, received: true, sample: !!r.sample, sender: r.sender || null,
+      return { code: r.code, title: r.title, created_at: r.opened_at, received: true, sample: !!r.sample, sender: r.sender || null, destination: r.destination,
         report: { owner: r.owner || null, artwork: r.artwork || null, name: r.apple_name || null } };
     });
   }
@@ -234,7 +235,7 @@
     rows.forEach(function (r) { seen[r.code] = true; });
     var sent = (Array.isArray(shared) ? shared : []).filter(function (x) { return !seen[x.code]; }).map(function (x) {
       seen[x.code] = true;
-      return { code: x.code, title: x.title, created_at: x.shared_at, received: true, sender: x.sender || null,
+      return { code: x.code, title: x.title, created_at: x.shared_at, received: true, sender: x.sender || null, destination: x.destination,
         report: { owner: x.owner || null, artwork: x.artwork_url || null, name: x.apple_name || null } };
     });
     return rows.concat(sent, receivedRows(seen)).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
@@ -304,12 +305,12 @@
         return '<li class="row pl-row received-row" data-code="' + esc(r.code) + '">' +
           window.CrossfadeReport.playlistCover({ artwork: r.report.artwork, title: r.title, appleName: r.report.name }, "row-art") +
           '<div class="grow"><a class="title" href="' + esc(recipientUrl(r.code)) + '">' + esc(r.title) + "</a>" +
-          '<div class="small muted">' + (r.sample ? "Sample" : "Playlist") + (owner ? " · " + esc(owner) : "") +
+          '<div class="small muted">' + (r.sample ? "Sample" : "Playlist") + (owner ? " · " + esc(owner) : "") + esc(goesTo(r.destination)) +
           '</div></div><span class="pill sent-pill">Sent to you' + (r.sender ? " by @" + esc(r.sender) : "") + "</span></li>";
       }
       var head = window.CrossfadeReport.playlistCover({ artwork: r.report && r.report.artwork, title: r.title, appleName: r.report && r.report.name }, "row-art") +
         '<div class="grow"><a class="title" href="#/links/' + esc(r.code) + '">' + esc(r.title) + "</a>" +
-        '<div class="small muted">Playlist' + (owner ? " · " + esc(owner) : "") +
+        '<div class="small muted">Playlist' + (owner ? " · " + esc(owner) : "") + esc(goesTo(r.destination)) +
         " · Made " + esc(formatDate(r.created_at)) + (r.legacy ? " · On this device only" : "") + "</div>";
       var err = editing && editing.error ? '<div class="field-error" role="alert">' + esc(editing.error) + "</div>" : "";
 
@@ -519,16 +520,38 @@
     });
   }
 
-  // PRD R1: the link must be an https/http music.apple.com US playlist link.
-  function checkAppleLink(raw) {
+  // ADR 0038: what was pasted, the same way the server reads it (create-link/sources.ts):
+  // a US Apple Music playlist link (PRD R1), a YouTube or YouTube Music playlist link, or songs
+  // copied from Spotify. Returns { from } or { error }. The server checks again.
+  var SOURCE_ERR = {
+    notLink: "Paste an Apple Music or YouTube playlist link, or songs copied from Spotify.",
+    notUs: "Crossfade only handles US Apple Music links.",
+    spotifyPlaylist: "Spotify doesn't let apps read a playlist link. On a computer, open the playlist in Spotify, select all its songs (Ctrl+A or ⌘A), copy them, and paste them here.",
+    tooMany: "That's more than 100 songs. Crossfade handles up to 100.",
+  };
+  function checkSource(raw) {
+    var text = String(raw || "").trim();
+    var ids = text.match(/(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/|spotify:track:)[A-Za-z0-9]{22}/g);
+    if (ids) return ids.length > 100 ? { error: SOURCE_ERR.tooMany } : { from: "spotify", count: ids.length };
+    if (/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:playlist|album)\/|spotify:(?:playlist|album):/.test(text)) return { error: SOURCE_ERR.spotifyPlaylist };
     var url;
-    try { url = new URL(raw.trim()); } catch (e) { return "That isn't an Apple Music playlist link."; }
-    var parts = url.pathname.split("/").filter(Boolean); // [storefront, "playlist", slug, id]
-    if (!/^https?:$/.test(url.protocol) || url.hostname !== "music.apple.com" || parts[1] !== "playlist") {
-      return "That isn't an Apple Music playlist link.";
+    try { url = new URL(text.split(/\s+/)[0]); } catch (e) { return { error: SOURCE_ERR.notLink }; }
+    var host = url.hostname.replace(/^www\.|^m\./, "");
+    if (!/^https?:$/.test(url.protocol)) return { error: SOURCE_ERR.notLink };
+    if (host === "music.apple.com") {
+      var parts = url.pathname.split("/").filter(Boolean); // [storefront, "playlist", slug, id]
+      if (parts[1] !== "playlist") return { error: SOURCE_ERR.notLink };
+      return parts[0] === "us" ? { from: "apple" } : { error: SOURCE_ERR.notUs };
     }
-    if (parts[0] !== "us") return "Crossfade only handles US Apple Music links.";
-    return null;
+    if (host === "youtube.com" || host === "music.youtube.com" || host === "youtu.be") {
+      return /^[A-Za-z0-9_-]{10,64}$/.test(url.searchParams.get("list") || "") ? { from: "youtube" } : { error: SOURCE_ERR.notLink };
+    }
+    return { error: SOURCE_ERR.notLink };
+  }
+
+  // " · To Apple Music" on a list row for links that don't go to Spotify (ADR 0038).
+  function goesTo(destination) {
+    return destination === "apple" || destination === "youtube" ? " · To " + window.CrossfadeReport.appName(destination) : "";
   }
 
   // Links made today in this browser. Deleted links don't count here; on the server they will.
@@ -542,7 +565,7 @@
   function renderCreate() {
     view.innerHTML =
       "<h1>Create</h1>" +
-      '<p class="muted">Turn an Apple Music playlist into one your friend can play in Spotify.</p>' +
+      '<p class="muted">Turn a playlist into one your friend can play in the app they use.</p>' +
       '<div id="create-body"></div>';
 
     var body = document.getElementById("create-body");
@@ -557,22 +580,53 @@
         '<label for="title">Playlist name</label>' +
         '<input id="title" type="text" autocomplete="off" placeholder="What your friend will see">' +
         '<div class="field-error" id="title-error" role="alert"></div>' +
-        '<label for="link">Apple Music link</label>' +
-        '<input id="link" type="url" inputmode="url" autocomplete="off" placeholder="https://music.apple.com/us/playlist/…">' +
+        '<label for="link">Playlist link, or songs from Spotify</label>' +
+        // A text box, not a one-line field: songs copied from Spotify paste as one link per line.
+        '<textarea id="link" rows="2" autocomplete="off" spellcheck="false" placeholder="Apple Music or YouTube playlist link"></textarea>' +
         '<div class="field-error" id="link-error" role="alert"></div>' +
+        '<p class="small muted" id="link-from" role="status" style="margin:4px 0 0"></p>' +
+        // ADR 0038: where it goes. The app it came from can't be picked.
+        '<fieldset class="send-to" id="send-to"><legend>Send to</legend>' +
+          ["spotify", "apple", "youtube"].map(function (k) {
+            return '<label class="send-opt"><input type="radio" name="to" value="' + k + '"' + (k === "spotify" ? " checked" : "") + ">" +
+              "<span>" + esc(window.CrossfadeReport.appName(k)) + "</span></label>";
+          }).join("") +
+        "</fieldset>" +
         '<div style="margin-top:18px"><button class="btn block" type="submit">Create link</button></div>' +
-        '<p class="small muted" style="margin-top:12px">In Apple Music: open the playlist, tap ' +
-        "Share, then Copy Link.</p>" +
+        '<details class="small muted" style="margin-top:12px" id="how-to-copy"><summary>Where do I get the link?</summary>' +
+          "<p><b>Apple Music:</b> open the playlist, tap Share, then Copy Link.</p>" +
+          "<p><b>YouTube or YouTube Music:</b> open the playlist, tap Share, then Copy link. It has to be public or unlisted.</p>" +
+          "<p><b>Spotify:</b> Spotify doesn't let apps read playlist links. On a computer, open the playlist, click a song, " +
+          "press Ctrl+A (⌘A on a Mac) to select them all, then Ctrl+C (⌘C), and paste here.</p></details>" +
       "</form>" +
       '<div id="create-result"></div>';
 
     var prefill = storage("crossfade-prefill");
     if (prefill) { document.getElementById("link").value = prefill; storage("crossfade-prefill", null); }
 
+    // As the link is typed: say what it is, and grey out its own app under Send to.
+    var linkBox = document.getElementById("link");
+    function showSource() {
+      var c = checkSource(linkBox.value), from = c.from || null;
+      document.getElementById("link-from").textContent = !from ? "" : from === "spotify"
+        ? c.count + (c.count === 1 ? " song" : " songs") + " from Spotify"
+        : "A playlist from " + window.CrossfadeReport.appName(from);
+      var radios = document.querySelectorAll('#send-to input[name="to"]');
+      radios.forEach(function (r) { r.disabled = r.value === from; });
+      var picked = document.querySelector('#send-to input[name="to"]:checked');
+      if (!picked || picked.disabled) {
+        var first = [].filter.call(radios, function (r) { return !r.disabled; })[0];
+        if (first) first.checked = true;
+      }
+    }
+    linkBox.addEventListener("input", showSource);
+    showSource();
+
     document.getElementById("create-form").onsubmit = function (e) {
       e.preventDefault();
       var title = document.getElementById("title").value;
       var link = document.getElementById("link").value;
+      var to = (document.querySelector('#send-to input[name="to"]:checked') || { value: "spotify" }).value;
       var titleErr = document.getElementById("title-error");
       var linkErr = document.getElementById("link-error");
       var result = document.getElementById("create-result");
@@ -586,7 +640,7 @@
       // link format, then the name. Sign-in replaced the passcode (ADR 0019).
       var titleProblem = window.CrossfadeLinks.checkTitle(title);
       var problems = [
-        [checkAppleLink(link), linkErr, "link"],
+        [checkSource(link).error, linkErr, "link"],
         [titleProblem && linkError({ name: titleProblem }), titleErr, "title"],
       ].filter(function (p) { return p[0]; });
       problems.forEach(function (p) { p[1].textContent = p[0]; });
@@ -630,7 +684,8 @@
           '<button class="btn quiet" type="button" id="share-made"><span aria-hidden="true">↗</span>&nbsp;Share</button> ' +
           '<span class="small muted" id="copy-msg" role="status"></span>' +
           (copyFailed ? '<div class="notice" id="copy-failed" style="margin-top:12px">Saved online, so the link works. This browser couldn\'t keep its own copy, so it may not show under Playlists here.</div>' : "") +
-          (made.server ? '<p class="small muted" style="margin:10px 0 0">Your friend opens this on any phone, and plays it in Spotify without signing in.</p>'
+          (made.server ? '<p class="small muted" style="margin:10px 0 0">Your friend opens this on any phone, and plays it in ' +
+            esc(window.CrossfadeReport.appName(report.to)) + " without signing in.</p>"
             : '<div class="notice" style="margin-top:12px"><b>Sample link.</b> It opens on this device only.</div>') +
           (earlier.length ? '<div class="notice" style="margin-top:8px">You already had a link for this playlist (<b>' +
             esc(earlier[0].title) + "</b>). This is a separate one with its own code. Delete either on Home.</div>" : "") +
@@ -647,11 +702,11 @@
       var token = window.CrossfadeAuth.token();
       var buildId = crypto.randomUUID();
       var progress = showProgress(result, token, buildId);
-      window.CrossfadeServer.match(token, link, buildId).then(function (m) {
+      window.CrossfadeServer.match(token, link, buildId, to).then(function (m) {
         progress.stop();
         submit.disabled = false;
         editDraft(result, m, title, function (pub) {
-          saveLink(Object.assign({}, pub.report, { spotify_playlist_id: pub.spotify_playlist_id }), buildReport(pub.report), pub.code);
+          saveLink(Object.assign({}, pub.report, { spotify_playlist_id: pub.spotify_playlist_id || null }), buildReport(pub.report), pub.code);
         });
       }, function (err) {
         progress.stop();
@@ -695,6 +750,9 @@
     opts = opts || {};
     var R = window.CrossfadeReport, draft = m.report, token = window.CrossfadeAuth.token();
     var removed = {}, added = [], found = null, searchNote = "", draftError = "", busy = false, lastQuery = "";
+    // ADR 0038: sent to Apple Music or YouTube Music, songs can be left out but not searched for
+    // and added: the song search is Spotify's.
+    var to = draft.to || "spotify", toSpotify = to === "spotify", app = R.appName(to);
 
     function kept() {
       return draft.tracks.filter(function (t) { return !removed[t.position]; }).concat(added.map(function (s) {
@@ -702,7 +760,7 @@
           artwork: s.artwork, duration_ms: s.duration_ms, addedBy: "you" };
       }));
     }
-    function goingIn() { return kept().filter(function (t) { return t.spotify; }).length; }
+    function goingIn() { return kept().filter(function (t) { return toSpotify ? t.spotify : t.tier !== "unmatched" && R.destUrl(t, to); }).length; }
 
     function songRow(t, action, label, note, off) {
       return '<li class="row edit-row' + (off ? " left-out" : "") + '">' + R.cover(t.artwork, "row-art") +
@@ -716,8 +774,10 @@
       var list = kept(), n = goingIn();
       var rows = draft.tracks.map(function (t) {
         var off = !!removed[t.position];
-        var note = off ? "Left out" : t.tier === "added" ? "Added" : t.tier === "unmatched" ? "Not found on Spotify (US)" + (t.near ? " · Spotify has " + esc(t.near.title) : "")
-          : t.spotify && t.spotify.title !== t.title ? "On Spotify: " + esc(t.spotify.title) + " · " + esc(t.spotify.artists) : "";
+        var note = off ? "Left out" : t.tier === "added" ? "Added" : t.tier === "unmatched" || !toSpotify && !R.destUrl(t, to)
+            ? "Not found on " + esc(app) + " (US)" + (toSpotify && t.near ? " · Spotify has " + esc(t.near.title) : "")
+          : toSpotify && t.spotify && t.spotify.title !== t.title ? "On Spotify: " + esc(t.spotify.title) + " · " + esc(t.spotify.artists)
+          : to === "apple" && t.dest && t.dest.title !== t.title ? "On Apple Music: " + esc(t.dest.title) + " · " + esc(t.dest.artists) : "";
         return songRow(t, 'data-toggle="' + esc(t.position) + '"', off ? "Put back" : "Remove", note, off);
       }).join("");
       var addedRows = added.map(function (s, i) {
@@ -732,21 +792,24 @@
       }).join("") + "</ul>" : '<p class="small muted" id="song-results">No songs found for that.</p>') : "";
 
       var unchanged = opts.save && !added.length && !Object.keys(removed).some(function (k) { return removed[k]; });
-      box.innerHTML = '<div class="card" id="build-report">' + reportSummary({ tracks: list }) +
+      var what = toSpotify ? "playlist" : "link";
+      box.innerHTML = '<div class="card" id="build-report">' + reportSummary({ tracks: list, to: to }) +
         '<div class="draft-actions"><button class="btn" type="button" id="publish"' + (n === 0 || busy || unchanged ? " disabled" : "") + ">" +
-          (busy ? (opts.savingLabel || "Creating playlist…") : (opts.saveLabel || "Create playlist")) + "</button>" +
+          (busy ? (opts.savingLabel || "Creating " + what + "…") : (opts.saveLabel || "Create " + what)) + "</button>" +
           (opts.onCancel ? '<button class="btn quiet" type="button" id="edit-cancel">Cancel</button>' : "") +
-          '<span class="small muted" id="draft-count">' + n + (n === 1 ? " song goes" : " songs go") + " in the playlist</span></div>" +
+          '<span class="small muted" id="draft-count">' + n + (n === 1 ? " song goes" : " songs go") + " in the " + what + "</span></div>" +
         '<div class="field-error" id="draft-error" role="alert">' + esc(draftError) + "</div>" +
-        (m.publishable ? "" : '<p class="small">None of these songs were found on Spotify (US). Add songs below to make a playlist anyway.</p>') +
-        '<p class="small muted">' + esc(opts.intro || "Tap Remove to leave a song out, or search to add one. Nothing reaches Spotify until you tap Create playlist.") + "</p>" +
+        (m.publishable ? "" : '<p class="small">None of these songs were found on ' + esc(app) + " (US)." +
+          (toSpotify ? " Add songs below to make a playlist anyway." : "") + "</p>") +
+        '<p class="small muted">' + esc(opts.intro || (toSpotify ? "Tap Remove to leave a song out, or search to add one. Nothing reaches Spotify until you tap Create playlist."
+          : "Tap Remove to leave a song out. Nothing is sent until you tap Create link.")) + "</p>" +
         // Search sits above the list, so adding a song doesn't mean scrolling past every song.
-        '<form id="song-search" class="song-search" role="search"><label for="song-q">Add a song from Spotify</label>' +
+        (toSpotify ? '<form id="song-search" class="song-search" role="search"><label for="song-q">Add a song from Spotify</label>' +
           '<div class="search-row"><input id="song-q" type="search" autocomplete="off" placeholder="Song or artist" value="' + esc(lastQuery) + '">' +
           '<button class="btn quiet" type="submit">Search</button></div>' +
-          '<div class="field-error" id="search-error" role="alert">' + esc(searchNote) + "</div></form>" + results +
+          '<div class="field-error" id="search-error" role="alert">' + esc(searchNote) + "</div></form>" + results : "") +
         (added.length ? '<h3 class="small" style="margin:14px 0 4px">Songs you added</h3><ol class="list" id="added-tracks">' + addedRows + "</ol>" : "") +
-        '<details open><summary class="small">All ' + esc(draft.tracks.length) + (opts.save ? " songs in the playlist" : " songs from Apple Music") + "</summary>" +
+        '<details open><summary class="small">All ' + esc(draft.tracks.length) + (opts.save ? " songs in the " + what : " songs from " + esc(R.appName(draft.from || "apple"))) + "</summary>" +
           '<ol class="list" id="draft-tracks">' + rows + "</ol></details>" +
         "</div>";
       wire();
@@ -767,7 +830,8 @@
           draftError = ""; render();
         };
       });
-      document.getElementById("song-search").onsubmit = function (e) {
+      var searchForm = document.getElementById("song-search");
+      if (searchForm) searchForm.onsubmit = function (e) {
         e.preventDefault();
         var q = document.getElementById("song-q").value.trim();
         lastQuery = q;
@@ -797,9 +861,10 @@
   // PRD R3: the headline, the misses by name, then every song (report-view.js).
   function reportSummary(report) {
     var R = window.CrossfadeReport;
+    var to = report.to || "spotify";
     var missing = report.tracks.filter(function (t) { return t.tier === "unmatched"; });
-    return '<h2 style="margin:0" id="match-headline">Matched ' + esc(R.matched(report.tracks)) + " of " + esc(R.total(report.tracks)) + "</h2>" +
-      (missing.length ? '<p class="small muted" style="margin:4px 0 8px">Not on Spotify: ' +
+    return '<h2 style="margin:0" id="match-headline">' + esc(R.headline(report.tracks, to)) + "</h2>" +
+      (missing.length ? '<p class="small muted" style="margin:4px 0 8px">Not on ' + esc(R.appName(to)) + ": " +
         missing.map(function (t) { return esc(t.title); }).join(", ") + "</p>" : "");
   }
 
@@ -810,7 +875,7 @@
         esc(report.name) + "</b> instead.</div>" : "") +
       reportSummary(report) +
       '<details><summary class="small">All ' + esc(report.tracks.length) + " songs</summary>" +
-      window.CrossfadeReport.list(report.tracks) + "</details></div>";
+      window.CrossfadeReport.list(report.tracks, report.to) + "</details></div>";
   }
 
   // A link you made: its songs, each opening in Spotify.
@@ -851,10 +916,11 @@
     }
     var url = recipientUrl(link.code);
     var report = link.report;
-    var play = report && window.CrossfadeReport.playlistUrl(report.spotify_playlist_id);
+    var to = (report && report.to) || "spotify";
+    var play = report && to === "spotify" ? window.CrossfadeReport.playlistUrl(report.spotify_playlist_id) : null;
     var hasSongs = !!(report && report.tracks.length);
     view.innerHTML = '<a class="back" href="#/playlists">‹ Playlists</a>' +
-      window.CrossfadeReport.header({ name: link.title, appleName: report && report.name, owner: report && report.owner, artwork: report && report.artwork, playUrl: play,
+      window.CrossfadeReport.header({ name: link.title, appleName: report && report.name, owner: report && report.owner, from: report && report.from, artwork: report && report.artwork, playUrl: play,
         share: true, extra: hasSongs ? reportSummary(report) : "",
         // Links saved online (ADR 0029) open anywhere. Older ones lived only in this browser (ADR 0010).
         after: '<p class="small muted pl-sub" id="share-msg" role="status">' + (link.server ? "" :
@@ -863,7 +929,7 @@
         '<button class="btn quiet" type="button" id="send-friends">Send to a friend</button>' +
         '<span class="small muted" id="edit-saved" role="status"></span></div><div class="card send-panel" id="send-panel" hidden></div>' : "") +
       '<div class="card" id="link-songs">' + (hasSongs
-        ? window.CrossfadeReport.list(report.tracks)
+        ? window.CrossfadeReport.list(report.tracks, to)
         : stateBlock("No songs in this link", "Make a new link to send this playlist with its songs.",
             '<a class="btn quiet" href="#/create">Make a link</a>')) + "</div>";
     wireShare(document.getElementById("share-link"), document.getElementById("share-msg"), link.title, url);
@@ -875,11 +941,12 @@
       var box = document.getElementById("link-songs");
       editBtn.parentNode.style.display = "none";
       document.getElementById("send-panel").hidden = true;
-      editDraft(box, { report: { tracks: report.tracks }, publishable: true }, link.title, function () {
+      editDraft(box, { report: { tracks: report.tracks, to: to, from: report.from }, publishable: true }, link.title, function () {
         renderLink(code); // reload from the database, so this page shows what the friend sees
       }, {
         saveLabel: "Save changes", savingLabel: "Saving…",
-        intro: "Tap Remove to take a song out, or search to add one. Your friend's link updates when you tap Save changes.",
+        intro: to === "spotify" ? "Tap Remove to take a song out, or search to add one. Your friend's link updates when you tap Save changes."
+          : "Tap Remove to take a song out. Your friend's link updates when you tap Save changes.",
         // Rows are numbered from 1 on screen; the server counts from 0.
         save: function (remove, ids) {
           return window.CrossfadeServer.edit(window.CrossfadeAuth.token(), code, remove.map(function (p) { return p - 1; }), ids);
@@ -1132,7 +1199,7 @@
         return '<li class="row pl-row friend-pl" data-code="' + esc(l.code) + '">' +
           window.CrossfadeReport.playlistCover({ artwork: l.artwork_url, title: l.title, appleName: l.apple_name }, "row-art") +
           '<div class="grow"><a class="title" href="' + esc(recipientUrl(l.code) + "&from=profile") + '">' + esc(l.title) + "</a>" +
-          '<div class="small muted">' + esc(l.track_count) + " songs · Made " + esc(formatDate(l.created_at)) + "</div></div></li>";
+          '<div class="small muted">' + esc(l.track_count) + " songs" + esc(goesTo(l.destination)) + " · Made " + esc(formatDate(l.created_at)) + "</div></div></li>";
       }).join("") + "</ul></div>";
     }
     box.innerHTML = html;

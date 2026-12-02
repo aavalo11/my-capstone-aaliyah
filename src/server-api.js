@@ -51,7 +51,8 @@
     rename: function (token, code, title) { return rpc("rename_link", { p_code: code, p_title: title }, token); },
     remove: function (token, code) { return rpc("delete_link", { p_code: code }, token); },
     getBuild: function (token, id) { return rpc("get_build", { p_id: id }, token); },
-    match: function (token, link, buildId) { return fn("match-playlist", { link: link, build_id: buildId }, token); },
+    // to: "spotify" | "apple" | "youtube" (ADR 0038); the server defaults to Spotify.
+    match: function (token, link, buildId, to) { return fn("match-playlist", { link: link, build_id: buildId, to: to || "spotify" }, token); },
     search: function (token, q) { return fn("search-songs", { q: q }, token); },
     // ADR 0032: edit a link already sent. remove holds the link's 0-based row positions.
     edit: function (token, code, remove, add) { return fn("edit-link", { code: code, remove: remove, add: add }, token); },

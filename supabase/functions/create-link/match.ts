@@ -48,7 +48,8 @@ export function closeMismatch(source: AppleTrack, c: SpotifyCandidate): string |
   if (!c.artists?.some((a) => sameName(a.name ?? "", source.primaryArtist))) return "artist";
   if (source.durationMs === null || typeof c.duration_ms !== "number") return "duration missing";
   if (Math.abs(source.durationMs - c.duration_ms) > MAX_DURATION_GAP_MS) return "duration";
-  if (source.explicit !== (c.explicit === true)) return "explicit";
+  // A YouTube video doesn't say whether it's explicit, so there's nothing to compare (ADR 0038).
+  if (source.explicit !== null && source.explicit !== (c.explicit === true)) return "explicit";
   return null;
 }
 

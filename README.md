@@ -61,7 +61,8 @@ public by design and already in `src/config.js`. The `.env` is only for the term
 scripts in `scripts/`. `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` come from the
 Crossfade Spotify developer app (developer.spotify.com → Dashboard → the app → Settings).
 `SPOTIFY_REFRESH_TOKEN` comes from `scripts/spotify-refresh-token.ts`. The three Spotify
-values are also set as Supabase secrets for the Edge Functions (ADR 0029).
+values are also set as Supabase secrets for the Edge Functions (ADR 0029), and so is
+`YOUTUBE_API_KEY` (Google Cloud → YouTube Data API v3 → API key), which only YouTube links need (ADR 0038).
 `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` can be copied from `src/config.js`. Senders
 sign in with Google (ADR 0019); friends opening a link never sign in.
 
@@ -247,16 +248,17 @@ node tests/e2e/run.js              # browser checks; first run needs Playwright,
 
 **Pass signal:** `# fail 0` for the unit tests, then `All browser checks passed`.
 
-### What's real and what isn't (updated 2026-12-01)
+### What's real and what isn't (updated 2026-12-02)
 
 | Screen | State |
 |---|---|
 | Home → Recently added, Your numbers | Real: only the signed-in account's own links. Someone new, or signed out, sees *Nothing added yet* (ADR 0021) |
 | Home → New this week, Top songs, Top albums | Real: Apple's free public US chart (no key). Tapping a song or album opens Spotify's own search (ADR 0022) |
 | Create → Paste a link | Real: matches on the server against real Spotify, shows *Matching X of N…*, lets you remove songs or search Spotify to add some, then makes a real Spotify playlist on Crossfade's account (ADR 0029). 10 links a day per account, checked on the server |
+| Create → Send to | Real (ADR 0038, S22): paste an Apple Music or YouTube playlist link, or songs copied from Spotify, and pick Spotify, Apple Music or YouTube Music. Apple Music: each song matched on Apple's free iTunes Search and opened on its Apple Music page. YouTube Music: a search button per song, not matched. A Spotify *playlist* link can't be read (Spotify's rules) |
 | Welcome screen | Real: shows once, the first time a signed-out visitor opens the app, with Sign in or Not now; never on a friend's link (ADR 0035, S21). `?demo=welcome` shows it again |
 | Playlists | One list (ADR 0034). Links you made, in the database: rename, delete, and **Edit songs** after the link is sent (ADR 0031, ADR 0032); delete doesn't remove the Spotify playlist yet. Friends' links this browser has opened, marked *Sent to you* (S17) |
-| Friend page `/p/<code>` | Real: anyone opens it with no sign-in and sees the songs and **Play in Spotify**, or *removed* after a delete. `/p/sample` is a sample playlist (ADR 0009) |
+| Friend page `/p/<code>` | Real: anyone opens it with no sign-in and sees the songs and **Play in Spotify** (or, for Apple Music and YouTube Music links, a button per song), or *removed* after a delete. `/p/sample` is a sample playlist (ADR 0009) |
 | Friends | Real, in the database: search people by username or name, Add friend → Accept or Decline, Remove. Tap a friend for their profile: *Friends since*, how long, and the playlists they made (friends only, ADR 0037). **Send to a friend** on a link's page puts it in their Playlists, marked *Sent to you by @you*. Needs a username (ADR 0036, S13, holding pen) |
 | Profile icon → Account | Real: sign in with Google through Supabase Auth, see your name, email and photo, sign out (ADR 0019, S14) |
 | Account → profile, `/u/<username>` | Real: pick a username, edit your display name and bio, share a profile link anyone can open (ADR 0020, S18, holding pen). Your playlists aren't on it yet |

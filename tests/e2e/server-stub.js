@@ -37,7 +37,18 @@ async function stubServer(ctx) {
   await ctx.route("**/functions/v1/match-playlist", (route) => {
     const b = bodyOf(route); calls.push({ fn: "match", body: b });
     if (!authed(route)) return json(route, 401, { error: "Sign in to make a link." });
+    // ADR 0038: where it came from (what was pasted) and where it goes (Send to).
+    const text = String(b.link || "");
+    const from = /spotify\.com\/track\/|spotify:track:/.test(text) ? "spotify" : /youtube\.com|youtu\.be/.test(text) ? "youtube" : "apple";
+    const to = b.to || "spotify";
+    if (to === from) return json(route, 400, { error: "That's already " + (from === "apple" ? "an Apple Music" : from === "spotify" ? "a Spotify" : "a YouTube Music") +
+      " playlist. Pick a different app to send it to." });
     const r = JSON.parse(JSON.stringify(report));
+    r.from = from; r.to = to;
+    if (to !== "spotify") r.tracks = r.tracks.map((t) => ({ ...t, spotify: null, near: null,
+      tier: to === "youtube" ? "search" : t.tier,
+      dest: to === "youtube" ? { id: null, title: t.title, artists: t.artist, url: "https://music.youtube.com/search?q=" + encodeURIComponent(t.title + " " + t.artist) }
+        : t.tier === "unmatched" ? null : { id: "16578693" + t.position, title: t.title, artists: t.artist, url: "https://music.apple.com/us/song/16578693" + t.position } }));
     drafts.set(b.build_id, r);
     started.set(b.build_id, { at: Date.now(), total: r.tracks.length });
     return new Promise((done) => setTimeout(done, MATCH_MS)).then(() =>
@@ -52,6 +63,7 @@ async function stubServer(ctx) {
     const b = bodyOf(route); calls.push({ fn: "publish", body: b });
     const d = drafts.get(b.build_id);
     if (!d) return json(route, 404, { error: "That match isn't here anymore. Paste the link again." });
+    if (d.to && d.to !== "spotify" && (b.add || []).length) return json(route, 400, { error: "Songs can only be added to playlists sent to Spotify." });
     drafts.delete(b.build_id);
     const removed = new Set(b.remove || []);
     const kept = d.tracks.filter((t) => !removed.has(t.position));
@@ -64,15 +76,17 @@ async function stubServer(ctx) {
     const tracks = kept.concat(added);
     const out = { ...d, matched: kept.filter((t) => t.tier !== "unmatched").length, total: kept.length, tracks };
     const code = code10();
-    const playlist = SAMPLE.spotify_playlist_id || "65q3ybp851nrVfF2WzOZez";
+    const playlist = d.to && d.to !== "spotify" ? null : SAMPLE.spotify_playlist_id || "65q3ybp851nrVfF2WzOZez";
     links.set(code, {
       owner_token: who(route), title: String(b.title || "").trim() || d.name, created_at: new Date().toISOString(), deleted: false,
-      apple_url: "https://music.apple.com/us/playlist/x/pl.u-stub", matched_count: tracks.filter((t) => t.spotify).length,
+      apple_url: "https://music.apple.com/us/playlist/x/pl.u-stub", matched_count: tracks.filter((t) => t.spotify || t.dest).length,
+      source: d.from || "apple", destination: d.to || "spotify",
       code, name: String(b.title || "").trim() || d.name, apple_name: d.name, owner: d.owner, artwork_url: d.artwork, spotify_playlist_id: playlist, sender: "test_sender",
       tracks: tracks.map((t, i) => ({ position: i, source_title: t.title, source_artist: t.artist, tier: t.tier,
         spotify_track_id: t.spotify ? t.spotify.id : null, spotify_title: t.spotify ? t.spotify.title : null, spotify_artists: t.spotify ? t.spotify.artists : null,
         artwork_url: t.artwork, duration_ms: t.duration_ms, near_track_id: t.near ? t.near.id : null,
-        near_title: t.near ? t.near.title : null, near_artists: t.near ? t.near.artists : null })),
+        near_title: t.near ? t.near.title : null, near_artists: t.near ? t.near.artists : null,
+        dest_id: t.dest ? t.dest.id : null, dest_url: t.dest ? t.dest.url : null, dest_title: t.dest ? t.dest.title : null, dest_artists: t.dest ? t.dest.artists : null })),
     });
     return json(route, 200, { code, report: out, spotify_playlist_id: playlist });
   });
@@ -82,13 +96,14 @@ async function stubServer(ctx) {
     if (!authed(route)) return json(route, 401, { error: "Sign in to make a link." });
     const l = links.get(b.code);
     if (!l || l.deleted || l.owner_token !== who(route)) return json(route, 404, { error: "That link isn't one of yours, or it was deleted." });
+    if (l.destination && l.destination !== "spotify" && (b.add || []).length) return json(route, 400, { error: "Songs can only be added to playlists sent to Spotify." });
     const removed = new Set(b.remove || []);
     if (![...removed].every((p) => l.tracks.some((t) => t.position === p))) return json(route, 400, { error: "Those changes didn't add up. Reload the page and try again." });
     const added = (b.add || []).map((id) => SONGS.find((x) => x.id === id)).map((s) => ({ source_title: s.title, source_artist: s.artists, tier: "added",
       spotify_track_id: s.id, spotify_title: s.title, spotify_artists: s.artists, artwork_url: s.artwork, duration_ms: s.duration_ms,
       near_track_id: null, near_title: null, near_artists: null }));
     const rows = l.tracks.filter((t) => !removed.has(t.position)).concat(added).map((t, i) => ({ ...t, position: i }));
-    if (!rows.some((t) => t.spotify_track_id)) return json(route, 422, { error: "There are no songs left to put in the playlist." });
+    if (!rows.some((t) => t.spotify_track_id || t.dest_url)) return json(route, 422, { error: "There are no songs left to put in the playlist." });
     l.tracks = rows; l.matched_count = rows.filter((t) => t.spotify_track_id).length; l.updated_at = new Date().toISOString();
     return json(route, 200, { code: b.code, tracks: rows });
   });
@@ -113,6 +128,7 @@ async function stubServer(ctx) {
     return json(route, 200, mine(route).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map((l) => ({
       code: l.code, title: l.title, apple_url: l.apple_url, apple_name: l.apple_name, owner: l.owner, artwork_url: l.artwork_url,
       spotify_playlist_id: l.spotify_playlist_id, track_count: l.tracks.length, matched_count: l.matched_count,
+      source: l.source, destination: l.destination,
       created_at: l.created_at, updated_at: l.updated_at || l.created_at })));
   });
   await ctx.route("**/rest/v1/rpc/rename_link", (route) => {

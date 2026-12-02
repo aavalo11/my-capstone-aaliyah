@@ -63,7 +63,7 @@ export class FakeDb implements Db {
   async getLink(code: string) {
     if (this.fail.getLink) throw new Error("fake db down");
     const l = this.links.find((x) => x.code === code);
-    return l ? { owner_id: l.owner_id, spotify_playlist_id: l.spotify_playlist_id, deleted: !!l.deleted, tracks: structuredClone(l.tracks) } : null;
+    return l ? { owner_id: l.owner_id, destination: l.destination, spotify_playlist_id: l.spotify_playlist_id, deleted: !!l.deleted, tracks: structuredClone(l.tracks) } : null;
   }
 
   async replaceLinkTracks(code: string, tracks: SavedLink["tracks"], trackCount: number, matchedCount: number) {

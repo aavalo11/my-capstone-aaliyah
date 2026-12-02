@@ -1,7 +1,8 @@
 // A playlist's song rows (PRD R3, ADR 0016), shared by the sender's pages (app.js) and the
 // friend's page (p.js). Tapping a matched song opens it in Spotify, like Home's Top songs. Nothing
 // here calls Spotify: a link either goes to the track's own Spotify page, when there's a
-// real track id, or to Spotify's search for that song.
+// real track id, or to Spotify's search for that song. ADR 0038: a link sent to Apple Music
+// opens each song's Apple Music page, and one sent to YouTube Music opens a search there.
 (function () {
   "use strict";
 
@@ -10,6 +11,15 @@
   // Spotify search for a title and artist. Home's charts use the same URL.
   function searchUrl(title, artist) {
     return "https://open.spotify.com/search/" + encodeURIComponent(String(title || "") + " " + String(artist || ""));
+  }
+
+  // ADR 0038: where each app is called on screen, and the only pages a song button may open there.
+  var NAME = { spotify: "Spotify", apple: "Apple Music", youtube: "YouTube Music" };
+  var DEST_PAGE = { apple: /^https:\/\/music\.apple\.com\//, youtube: /^https:\/\/music\.youtube\.com\// };
+  function appName(service) { return NAME[service] || NAME.spotify; }
+  function destUrl(t, to) {
+    var u = t.dest && t.dest.url;
+    return DEST_PAGE[to] && DEST_PAGE[to].test(u || "") ? u : null;
   }
 
   // A real Spotify track id is 22 base-62 characters. Sample ids ("fake-12") aren't, so a
@@ -21,10 +31,10 @@
     return searchUrl(sp.title || t.title, sp.artists || t.artist);
   }
 
-  // Only https covers on Apple's image CDN (ADR 0025) or, for a song the sender added,
-  // Spotify's (ADR 0029) are drawn. Anything else gets a blank tile.
+  // Only https covers on Apple's image CDN (ADR 0025), Spotify's for a song the sender added
+  // (ADR 0029), or YouTube's for a YouTube playlist (ADR 0038) are drawn. Anything else is blank.
   function coverUrl(src) {
-    return /^https:\/\/(([a-z0-9-]+\.)*mzstatic\.com|i\.scdn\.co)\//.test(src || "") ? src : null;
+    return /^https:\/\/(([a-z0-9-]+\.)*mzstatic\.com|i\.scdn\.co|i\d?\.ytimg\.com)\//.test(src || "") ? src : null;
   }
   function cover(src, cls) {
     var u = coverUrl(src);
@@ -72,10 +82,28 @@
   }
 
   // One row. t is { title, artist, tier, spotify: { id, title, artists } | null,
-  // artwork, duration_ms, near: { id, title, artists } | null }.
-  function row(t) {
+  // artwork, duration_ms, near: { id, title, artists } | null, dest: { title, artists, url } | null }.
+  // to is where the link goes (ADR 0038): "spotify" when not given.
+  function row(t, to) {
+    to = NAME[to] ? to : "spotify";
     var head = '<div class="title">' + esc(t.title) + '</div><div class="small muted">' + esc(t.artist) + "</div>";
     var len = '<span class="time small muted">' + esc(time(t.duration_ms)) + "</span>";
+    if (to !== "spotify") {
+      var u = t.tier === "unmatched" ? null : destUrl(t, to);
+      if (!u) {
+        return '<li class="row unmatched" data-tier="unmatched"><span class="dim">' + cover(t.artwork, "row-art") + "</span>" +
+          '<div class="grow"><div class="dim">' + head + '<div class="small">Not found on ' + esc(appName(to)) + " (US)</div></div></div>" +
+          '<span class="dim">' + len + "</span></li>";
+      }
+      // Apple Music's version is shown only when it's written differently, like Spotify's (ADR 0016).
+      var other = to === "apple" && t.dest.title && t.dest.title !== t.title;
+      return '<li class="song" data-tier="' + esc(t.tier) + '"><a class="row song-link" href="' + esc(u) +
+        '" target="_blank" rel="noopener" aria-label="' + esc(t.title) + ", " + esc(t.artist) +
+        (to === "youtube" ? ", search YouTube Music" : ", open in Apple Music") + '">' +
+        cover(t.artwork, "row-art") + '<div class="grow">' + head +
+        (other ? '<div class="small muted" data-dest-version style="margin-top:4px">On Apple Music: ' + esc(t.dest.title) + " · " + esc(t.dest.artists) + "</div>" : "") +
+        "</div>" + len + "</a></li>";
+    }
     if (t.tier === "unmatched" || !t.spotify) {
       // ADR 0026: still unmatched and still left out of the playlist. Spotify's nearest
       // version is offered as a link the friend can open and save themselves.
@@ -100,19 +128,27 @@
         esc(t.spotify.title) + " · " + esc(t.spotify.artists) + "</div>" : "") + addedBy + "</div>" + len + "</a></li>";
   }
 
-  function list(tracks) {
+  function list(tracks, to) {
     return '<div class="list-head small muted" aria-hidden="true"><span>Song</span><span>Time</span></div>' +
-      '<ol class="list" id="tracks">' + tracks.map(row).join("") + "</ol>";
+      '<ol class="list" id="tracks">' + tracks.map(function (t) { return row(t, to); }).join("") + "</ol>";
   }
 
-  // ADR 0025: the top of a playlist page. p is { name, appleName, owner, artwork, playUrl, share, extra, after }.
+  // R3's headline, per destination (ADR 0038). YouTube Music isn't matched, only searched, so it
+  // says so instead of claiming every song matched.
+  function headline(tracks, to) {
+    if (to === "youtube") return total(tracks) + (total(tracks) === 1 ? " song" : " songs") + " · each opens a YouTube Music search";
+    return "Matched " + matched(tracks, to) + " of " + total(tracks);
+  }
+
+  // ADR 0025: the top of a playlist page. p is { name, appleName, owner, from, artwork, playUrl, share, extra, after }.
+  // from: the app the playlist came from (ADR 0038), Apple Music when not given.
   // share: true adds a Share button (#share-link, ADR 0028); the caller wires it.
   // extra (above the buttons) and after (below them) are trusted HTML the caller built.
   function header(p) {
     return '<header class="pl-head">' + playlistCover({ artwork: p.artwork, title: p.name, appleName: p.appleName }, "pl-cover") +
       '<div class="pl-meta"><h1>' + esc(p.name) + "</h1>" +
       '<p class="muted pl-sub">Playlist transferred with Crossfade</p>' +
-      (p.owner ? '<p class="small muted pl-sub" id="pl-owner">Made by ' + esc(p.owner) + " on Apple Music</p>" : "") +
+      (p.owner ? '<p class="small muted pl-sub" id="pl-owner">Made by ' + esc(p.owner) + " on " + esc(appName(p.from || "apple")) + "</p>" : "") +
       (p.extra || "") +
       (p.playUrl || p.share ? '<div class="pl-actions">' +
         (p.playUrl ? '<a class="btn pl-play" href="' + esc(p.playUrl) + '" target="_blank" rel="noopener" id="play-spotify">' +
@@ -122,9 +158,12 @@
       (p.after || "") + "</div></header>";
   }
 
-  // R3's "Matched X of N" counts the Apple songs only: an added song (ADR 0029) is neither.
-  function matched(tracks) {
-    return tracks.filter(function (t) { return t.tier !== "unmatched" && t.tier !== "added" && t.spotify; }).length;
+  // R3's "Matched X of N" counts the playlist's own songs only: an added song (ADR 0029) is neither.
+  // Sent to Apple Music or YouTube Music (ADR 0038), a song counts when it has its button there.
+  function matched(tracks, to) {
+    return tracks.filter(function (t) {
+      return t.tier !== "unmatched" && t.tier !== "added" && (to && to !== "spotify" ? !!destUrl(t, to) : !!t.spotify);
+    }).length;
   }
   function total(tracks) {
     return tracks.filter(function (t) { return t.tier !== "added"; }).length;
@@ -137,7 +176,9 @@
         position: t.position + 1, title: t.source_title, artist: t.source_artist, tier: t.tier,
         artwork: t.artwork_url || null, duration_ms: t.duration_ms || null, addedBy: sender || null,
         near: t.near_track_id ? { id: t.near_track_id, title: t.near_title, artists: t.near_artists } : null,
-        spotify: t.tier === "unmatched" ? null : { id: t.spotify_track_id || null, title: t.spotify_title, artists: t.spotify_artists },
+        spotify: t.tier === "unmatched" || !t.spotify_track_id && t.dest_url ? null
+          : { id: t.spotify_track_id || null, title: t.spotify_title, artists: t.spotify_artists },
+        dest: t.dest_url ? { id: t.dest_id || null, title: t.dest_title || t.source_title, artists: t.dest_artists || t.source_artist, url: t.dest_url } : null,
       };
     });
   }
@@ -148,5 +189,5 @@
     return /^[A-Za-z0-9]{22}$/.test(spotifyPlaylistId || "") ? "https://open.spotify.com/playlist/" + spotifyPlaylistId : null;
   }
 
-  window.CrossfadeReport = { esc: esc, row: row, list: list, header: header, cover: cover, playlistCover: playlistCover, sameName: sameName, time: time, matched: matched, total: total, fromRows: fromRows, searchUrl: searchUrl, songUrl: songUrl, playlistUrl: playlistUrl };
+  window.CrossfadeReport = { esc: esc, row: row, list: list, headline: headline, appName: appName, destUrl: destUrl, header: header, cover: cover, playlistCover: playlistCover, sameName: sameName, time: time, matched: matched, total: total, fromRows: fromRows, searchUrl: searchUrl, songUrl: songUrl, playlistUrl: playlistUrl };
 })();

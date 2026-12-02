@@ -1,7 +1,8 @@
 # Lab 3 Backlog — Crossfade
 
 **Status:** draft. Research closed at two interviews (W01, W02; ADR 0033): the evidence for S7 is split.
-**Last updated:** 2026-12-02. S13 rewritten and built (Friends, ADR 0036; friend profiles, ADR 0037); S17 reworded for one Playlists list (ADR 0034); S21 (welcome
+**Last updated:** 2026-12-02. S22 (any direction between Apple Music, Spotify and YouTube Music,
+ADR 0038) added to the holding pen. Earlier the same day: S13 rewritten and built (Friends, ADR 0036; friend profiles, ADR 0037); S17 reworded for one Playlists list (ADR 0034); S21 (welcome
 screen, ADR 0035) added to the holding pen. Before that, 2026-11-19: S7 AC 4 allows a labelled near-version link (ADR 0026); S19
 (sender edits a sent playlist) and S20 (playlist page with cover and owner, ADR 0025) added to
 the holding pen. Before that, 2026-11-05: S16 (search Spotify to build a playlist) added to the holding
@@ -580,6 +581,30 @@ Added 2026-12-02, at the founder's request. **Built** (ADR 0035).
 **Evidence.** **NONE.** Founder request. It costs the sender a tap on her first open, which
 pulls against the 5-second goal, so it shows once.
 
+**S22.** As someone with a playlist in one music app, I want to pick which app my friend gets
+it in (Spotify, Apple Music or YouTube Music), so that it works whichever way round we are.
+
+Added 2026-12-02, at the founder's request. **Built** (ADR 0038); YouTube as a source waits on
+the `YOUTUBE_API_KEY` secret.
+
+**Acceptance criteria**
+
+- [x] **Given** I paste a link or songs on Create, **when** Crossfade recognises it, **then**
+  it says where it's from and greys that app out under **Send to**. *(D1)*
+- [x] **Given** I copied songs from Spotify, **when** I send them to Apple Music, **then** my
+  friend taps each song to open its Apple Music page, and a song Apple doesn't have says
+  `Not found on Apple Music (US)`, with no Play in Spotify. *(D3; unit: Spotify songs → Apple Music)*
+- [x] **Given** I send a playlist to YouTube Music, **then** every song is a YouTube Music
+  search and the page says so, never "Matched". *(D4)*
+- [x] **Given** I made a link to Apple Music or YouTube Music, **then** Playlists says where it
+  goes, and Edit songs can take songs out but not search Spotify. *(D5, D6)*
+- [x] **Negative — Given** I paste a Spotify playlist link, **then** I'm told how to copy its
+  songs instead, and nothing is sent. *(D1f)* **Given** the same app is at both ends, or
+  YouTube or iTunes fails, **then** I see why and nothing is made. *(D6f; unit: Negative ×3)*
+
+**Evidence.** **NONE.** Founder request. W01 declined the cross-service premise; W02 supported
+it for Apple → Spotify only. Nobody has asked for the reverse yet.
+
 ---
 
 ## 4. MoSCoW board
@@ -591,7 +616,7 @@ pulls against the 5-second goal, so it shows once.
 | ~~S6 — own-account connect~~ → out of v1 *(ADR 0006; returns if K3 fails)* | S10 — collaborative playlist | S5 — buy links | Controlling crossfade / transition timing |
 | Honest match report *(S7 AC 3 and 4)* | S4 — offline set list | S3 — DJ CSV export *(evidence withdrawn)* | BPM/key on export |
 | | | DJ request intake | Android / web parity |
-| | | | S12–S21 — Home history, Friends, Account, Discover, Search to build, Friends' links in Playlists, Profiles, Edit a sent playlist, Playlist page, Welcome screen *(holding pen, Evidence: NONE)* |
+| | | | S12–S22 — Home history, Friends, Account, Discover, Search to build, Friends' links in Playlists, Profiles, Edit a sent playlist, Playlist page, Welcome screen, Other directions *(holding pen, Evidence: NONE)* |
 
 **MUST — "would you delay launch for this?"** Yes to all three. Without S7 there is no
 product. Without S8, the first person who opens a link and finds junk in their library

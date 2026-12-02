@@ -27,6 +27,7 @@
       if (mine.deleted_at) return Promise.resolve({ removed: true });
       var r = mine.report || { tracks: [] };
       return Promise.resolve({ local: true, sample: !!r.sample, name: mine.title, appleName: r.name || null, owner: r.owner || null, artwork: r.artwork || null,
+        from: r.from || "apple", to: r.to || "spotify",
         spotify_playlist_id: r.spotify_playlist_id || null, tracks: r.tracks });
     }
     if (code !== "sample") {
@@ -35,6 +36,7 @@
         if (d.removed) return { removed: true };
         if (DEMO === "empty") d.tracks = [];
         return { own: own, name: d.name, appleName: d.apple_name || null, owner: d.owner || null, artwork: d.artwork_url || null, sender: d.sender || null,
+          from: d.source || "apple", to: d.destination || "spotify", // ADR 0038
           spotify_playlist_id: d.spotify_playlist_id, tracks: window.CrossfadeReport.fromRows(d.tracks, d.sender) };
       });
     }
@@ -70,7 +72,7 @@
       }
       if (link.removed) {
         view.innerHTML = '<div class="card">' + stateBlock("This link was removed by whoever sent it.",
-          "Nothing on your Spotify was touched. Ask them for a new link if they meant to send it.") + "</div>";
+          "Nothing in your music app was touched. Ask them for a new link if they meant to send it.") + "</div>";
         return;
       }
       var R = window.CrossfadeReport;
@@ -78,29 +80,34 @@
       // links aren't. If this browser won't save, the page still shows the playlist.
       // Opened from a friend's profile (ADR 0037): they didn't send it, so it isn't "Sent to you".
       if (!link.local && !link.own && !DEMO && params.get("from") !== "profile") {
-        try { window.CrossfadeReceived.add({ code: CODE, title: link.name, track_count: link.tracks.length, matched: R.matched(link.tracks), sample: !!link.sample,
+        try { window.CrossfadeReceived.add({ code: CODE, title: link.name, track_count: link.tracks.length, matched: R.matched(link.tracks, link.to), sample: !!link.sample,
+          destination: link.to || "spotify",
           artwork: link.artwork || null, owner: link.owner || null, apple_name: link.appleName || null, sender: link.sender || null }); }
         catch (e) { /* nothing to show: the playlist is what the friend came for */ }
       }
-      var play = R.playlistUrl(link.spotify_playlist_id);
+      var to = link.to || "spotify";
+      var play = to === "spotify" ? R.playlistUrl(link.spotify_playlist_id) : null;
       // A link made on this device holds a real Spotify run (ADR 0025), so it isn't labelled.
       // The made-up link (code=sample) still is: its songs and matches are invented.
       var notice = !link.local && link.sample
         ? '<div class="notice"><b>Sample playlist.</b> These songs and matches are made up.</div>' : "";
       if (!link.tracks.length) {
-        view.innerHTML = notice + R.header({ name: link.name, appleName: link.appleName, owner: link.owner, artwork: link.artwork }) +
+        view.innerHTML = notice + R.header({ name: link.name, appleName: link.appleName, owner: link.owner, from: link.from, artwork: link.artwork }) +
           '<div class="card">' + stateBlock("This playlist has no songs", "There's nothing here to play.") + "</div>";
         return;
       }
       // R3: X counts exact and close, counted from the rows so the headline can't disagree with them.
       view.innerHTML = notice +
-        R.header({ name: link.name, appleName: link.appleName, owner: link.owner, artwork: link.artwork, playUrl: play,
-          extra: '<p class="muted" id="match-headline">Matched ' + esc(R.matched(link.tracks)) + " of " + esc(R.total(link.tracks)) + "</p>",
-          after: play ? '<p class="small muted pl-sub">Nothing is ever added to your library.</p>' : "" }) +
-        '<div class="card">' + R.list(link.tracks) + "</div>";
+        R.header({ name: link.name, appleName: link.appleName, owner: link.owner, from: link.from, artwork: link.artwork, playUrl: play,
+          extra: '<p class="muted" id="match-headline">' + esc(R.headline(link.tracks, to)) + "</p>",
+          // ADR 0038: Apple Music and YouTube Music links are a button per song, not a playlist.
+          after: play ? '<p class="small muted pl-sub">Nothing is ever added to your library.</p>'
+            : to !== "spotify" ? '<p class="small muted pl-sub" id="dest-hint">Tap a song to ' + (to === "youtube" ? "find it on YouTube Music" : "open it in Apple Music") +
+              ". Nothing is ever added to your library.</p>" : "" }) +
+        '<div class="card">' + R.list(link.tracks, to) + "</div>";
     }).catch(function () {
       view.innerHTML = '<div class="card">' + stateBlock("Couldn't open this playlist",
-        "Crossfade couldn't load it. Nothing on your Spotify was touched.",
+        "Crossfade couldn't load it. Nothing in your music app was touched.",
         '<button class="btn quiet" type="button" id="retry">Try again</button>') + "</div>";
       document.getElementById("retry").onclick = render;
     });
