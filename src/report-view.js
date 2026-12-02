@@ -149,17 +149,20 @@
 
   // ADR 0039: the matched videos as one YouTube playlist, in order. YouTube's watch_videos link
   // takes up to 50 video ids and plays them as a list; nothing is saved to anyone's account.
-  function youtubePlayAll(tracks) {
+  // title names the list (checked 2026-12-02: without it YouTube says "Untitled list").
+  function youtubePlayAll(tracks, title) {
     var ids = tracks.filter(function (t) { return t.tier === "close" && t.dest && /^[A-Za-z0-9_-]{11}$/.test(t.dest.id || "") && destUrl(t, "youtube"); })
       .map(function (t) { return t.dest.id; }).slice(0, 50);
-    return ids.length ? "https://www.youtube.com/watch_videos?video_ids=" + ids.join(",") : null;
+    if (!ids.length) return null;
+    var name = String(title || "").trim().slice(0, 100);
+    return "https://www.youtube.com/watch_videos?video_ids=" + ids.join(",") + (name ? "&title=" + encodeURIComponent(name) : "");
   }
 
   // The big button on a playlist page: Spotify's playlist, or YouTube's Play all. Apple Music
   // links have none (ADR 0038). Returns { url, label, id } or null.
-  function playButton(to, spotifyPlaylistId, tracks) {
+  function playButton(to, spotifyPlaylistId, tracks, title) {
     if (!to || to === "spotify") { var u = playlistUrl(spotifyPlaylistId); return u ? { url: u, label: "Play in Spotify", id: "play-spotify" } : null; }
-    if (to === "youtube") { var y = youtubePlayAll(tracks || []); return y ? { url: y, label: "Play all on YouTube", id: "play-all" } : null; }
+    if (to === "youtube") { var y = youtubePlayAll(tracks || [], title); return y ? { url: y, label: "Play all on YouTube", id: "play-all" } : null; }
     return null;
   }
 

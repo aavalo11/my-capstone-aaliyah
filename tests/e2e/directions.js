@@ -93,10 +93,12 @@ const SPOTIFY_SONGS = [1, 2, 3].map((n) => "https://open.spotify.com/track/" + I
       all: all && all.href, allText: all && all.textContent, spotify: !!document.getElementById("play-spotify") };
   });
   const ids = f4.all ? new URL(f4.all).searchParams.get("video_ids").split(",") : [];
+  const listName = f4.all ? new URL(f4.all).searchParams.get("title") : null; // the name typed on Create
   check("D4", f4.head === "Matched " + f4.watch.length + " of " + f4.rows + " · the rest open a YouTube Music search" && toYT.review.head === f4.head &&
     f4.watch.length > 0 && f4.watch.length + f4.search === f4.rows && f4.searchLabelled && !f4.watchLabelled &&
     f4.all.startsWith("https://www.youtube.com/watch_videos?video_ids=") && JSON.stringify(ids) === JSON.stringify(f4.watch) &&
-    f4.allText.includes("Play all on YouTube") && !f4.spotify, JSON.stringify({ head: f4.head, watch: f4.watch.length, search: f4.search, ids: ids.length }));
+    f4.allText.includes("Play all on YouTube") && listName === "For my YouTube friend" && !f4.spotify,
+    JSON.stringify({ head: f4.head, watch: f4.watch.length, search: f4.search, ids: ids.length, listName }));
 
   // D5: Playlists says where each link goes; Spotify links say nothing extra.
   await p.goto(BASE + "/#/playlists"); await p.waitForSelector("#my-links-list");

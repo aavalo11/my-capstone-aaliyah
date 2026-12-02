@@ -918,7 +918,7 @@
     var url = recipientUrl(link.code);
     var report = link.report;
     var to = (report && report.to) || "spotify";
-    var btn = report ? window.CrossfadeReport.playButton(to, report.spotify_playlist_id, report.tracks) : null, play = btn && btn.url;
+    var btn = report ? window.CrossfadeReport.playButton(to, report.spotify_playlist_id, report.tracks, link.title) : null, play = btn && btn.url;
     var hasSongs = !!(report && report.tracks.length);
     view.innerHTML = '<a class="back" href="#/playlists">‹ Playlists</a>' +
       window.CrossfadeReport.header({ name: link.title, appleName: report && report.name, owner: report && report.owner, from: report && report.from, artwork: report && report.artwork, playUrl: play,

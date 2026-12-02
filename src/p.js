@@ -86,7 +86,7 @@
         catch (e) { /* nothing to show: the playlist is what the friend came for */ }
       }
       var to = link.to || "spotify";
-      var btn = R.playButton(to, link.spotify_playlist_id, link.tracks), play = btn && btn.url;
+      var btn = R.playButton(to, link.spotify_playlist_id, link.tracks, link.name), play = btn && btn.url;
       // A link made on this device holds a real Spotify run (ADR 0025), so it isn't labelled.
       // The made-up link (code=sample) still is: its songs and matches are invented.
       var notice = !link.local && link.sample

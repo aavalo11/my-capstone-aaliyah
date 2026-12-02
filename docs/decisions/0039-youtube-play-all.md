@@ -13,7 +13,7 @@ Finding each song's video costs 100 units (a search) either way. Checked 2026-12
 results) and kept only under R2's close rule: same title, primary artist, length within 3 s.
 In practice that is the artist's "- Topic" audio, not a music video with an intro. A match
 opens on YouTube Music; the friend page gets **Play all on YouTube**, the `watch_videos` link
-of the matches in order (up to 50). Songs not matched, or past the first 25 a link searches,
+of the matches in order (up to 50), named with the link's name (`&title=`, checked 2026-12-02). Songs not matched, or past the first 25 a link searches,
 or after the day's quota runs out, keep their YouTube Music search button, labelled as a search.
 No key, or no quota at all, means every song is a search button, as in ADR 0038. Nothing is
 stored that isn't already: the video id is `dest_id`.
