@@ -72,9 +72,21 @@ export function getUserToken(clientId: string, clientSecret: string, refreshToke
 // R2 step 2's query: track:"<title>" artist:"<primary artist>", with the raw Apple title,
 // not the normalized one. A double quote inside a name is replaced with a space, because
 // Spotify documents no escape for it (architecture §5).
+// ADR 0041: minus its feature segments ("(feat. André 3000)"). Spotify lists features as
+// artists, not in the title, so a title with one found nothing. R2's normalizeTitle drops
+// the same segments: a bracket whose first word is feat, feat., ft, ft. or with, and a
+// trailing " - feat. …". Everything else in the title is sent as Apple wrote it.
+const FEATURE = /^(feat\.?|ft\.?|with)$/i;
+export function withoutFeatures(title: string): string {
+  let t = String(title ?? "").replace(/\s*(\(([^()]*)\)|\[([^[\]]*)\])/g, (seg, _x, p, b) =>
+    FEATURE.test(String(p ?? b).trim().split(/\s+/)[0] ?? "") ? "" : seg);
+  const dash = t.indexOf(" - ");
+  if (dash !== -1 && FEATURE.test(t.slice(dash + 3).trim().split(/\s+/)[0] ?? "")) t = t.slice(0, dash);
+  return t.replace(/\s+/g, " ").trim() || String(title ?? "").trim();
+}
 export function trackQuery(title: string, artist: string): string {
   const q = (s: string) => '"' + String(s ?? "").replace(/"/g, " ") + '"';
-  return "track:" + q(title) + " artist:" + q(artist);
+  return "track:" + q(withoutFeatures(title)) + " artist:" + q(artist);
 }
 
 // One track's candidates in the US market (PRD R2: the first 10 results). Dev mode caps

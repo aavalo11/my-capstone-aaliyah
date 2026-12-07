@@ -183,9 +183,9 @@ test("Negative: a music video is unmatched even if a candidate would pass", asyn
 
 // --- The search query ---
 
-test("closeQuery: quoted raw title and primary artist", async () => {
+test("closeQuery: quoted title (features dropped, ADR 0041) and primary artist", async () => {
   const { closeQuery } = await load();
   assert.equal(closeQuery(src({ title: "Suit & Tie (feat. JAŸ-Z)", primaryArtist: "Justin Timberlake" })),
-    'track:"Suit & Tie (feat. JAŸ-Z)" artist:"Justin Timberlake"');
+    'track:"Suit & Tie" artist:"Justin Timberlake"' /* ADR 0041: no feature in the query */);
   assert.equal(closeQuery(src({ title: 'The "Real" One' })), 'track:"The  Real  One" artist:"SZA"');
 });
