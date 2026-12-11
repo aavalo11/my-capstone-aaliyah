@@ -1,7 +1,7 @@
 # Crossfade — Product Requirements
 
 **Status:** v1 for CP-M2 · living spec, revised as the build proceeds
-**Last updated:** 2026-12-02 (§12 added: what building changed, ADR 0012–0040; §7 rows that were later built are marked)
+**Last updated:** 2026-12-11 (§12 added: what building changed, ADR 0012–0041; §7 rows that were later built are marked)
 **Owner:** A. Avalo
 **Builds from:** `01-concept-brief.md` (problem, job) · `backlog.md` (stories S1–S11,
 MoSCoW, MVP slice) · `research/interview-01.md` (W01) · `decisions/0002–0006`
@@ -385,6 +385,7 @@ Each change is an ADR; this is the list, oldest first, so the two can be read to
 | Dec 2 | **Send to**: Apple Music, YouTube or copied Spotify songs in, Spotify, Apple Music or YouTube Music out. R2's rule is reused for Apple Music and YouTube matches; R3's miss line becomes `Not found on <app> (US)`; R5's single **Play in Spotify** button is per app (none for Apple Music, **Play all on YouTube** for YouTube) | Founder request. Spotify won't let an app read someone's playlist, so Spotify in means pasting songs; Apple won't make a playlist without the friend signing in (D1) | 0038, 0039 |
 | Dec 2 | R5 **delete** removes the Spotify playlist too, database first | A deleted link's playlist kept playing on Crossfade's account | 0040 |
 | Dec 2 | Friends, profiles, one Playlists list and a welcome screen (S13, S17, S21) | Founder requests, holding pen, `Evidence: NONE` | 0034–0037 |
+| Dec 7 | R2's **search** drops `(feat. …)` from the title; the close rule is unchanged. §8's benchmark: 92.3% matched, 0 wrong of 183 | The first benchmark run matched 88.5%: Spotify returned nothing for titles with a feature in them | 0041 |
 
 What didn't change: D1 (the friend never signs in or connects anything), R2's close rule
 itself (title, primary artist, ±3 s, explicit), the MVP slice, and §8's targets.
