@@ -6,7 +6,7 @@ How v1 (PRD §4) gets built: paste an Apple Music link, get a Crossfade link, an
 friend plays the playlist in Spotify without logging in. This doc answers the PRD's
 how-questions (§10). It doesn't change any requirement. Where it would, it says so in §11.
 
-## What changed since CP-M3 (as of 2026-12-02)
+## What changed since CP-M3 (as of 2026-12-11)
 
 The sections below are the design as submitted on Oct 16; they're kept as they were, because
 the difference is the record. Each change since then is an ADR. Where the build differs,
@@ -19,6 +19,7 @@ the ADR wins:
 | §2 inputs and outputs | Apple Music, YouTube, or songs copied from Spotify in; Spotify, Apple Music (iTunes Search) or YouTube Music (Data API, `YOUTUBE_API_KEY`) out | 0038, 0039 |
 | §4 Data | Links and songs in the database for every device (`links`, `link_tracks`, `builds`, plus `source`, `destination`, `dest_*`); `profiles`, `friendships`, `link_shares`. Tables have no grants; the browser calls security-definer functions. Migrations in `supabase/migrations/` | 0010 → 0031, 0020, 0036, 0037, 0038 |
 | §6 Secrets | Senders sign in with Google through Supabase Auth (no passcode); the server holds the Spotify and YouTube secrets | 0019, 0038 |
+| §5 Spotify search | The query's title drops `(feat. …)` and similar, which Spotify keeps in the artist list; R2 still compares the full title | 0041 |
 | §8 Hosting | Cloudflare Pages, not Netlify | 0008 → 0027 |
 | §9 `src/` | Real links replaced the recorded build; Home reads Apple's public chart from the browser (the one exception to "the browser never calls Apple") | 0015, 0017, 0031 |
 

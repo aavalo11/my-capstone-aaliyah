@@ -4,7 +4,7 @@
 delete removing the Spotify playlist). **Runs from a clean clone** (setup in `tests/README.md`):
 
 ```
-node --test tests/unit/*.test.js     # 140 unit tests, no install, ~2 s
+node --test tests/unit/*.test.js     # 141 unit tests, no install, ~2 s
 node tests/e2e/run.js                # 11 browser files, 110 checks (Playwright, tests/README.md)
 ```
 

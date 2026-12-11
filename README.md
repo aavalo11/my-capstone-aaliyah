@@ -6,9 +6,10 @@ itself as a real, playable playlist in whatever service your friend already uses
 The thing it replaces is a screenshot of a tracklist that the other person has to retype
 song by song. Most of the time, they don't — so the playlist never actually gets shared.
 
-**Status (2026-12-02):** Live end to end. The front end is on Cloudflare Pages, and the
+**Status (2026-12-11):** Live end to end. The front end is on Cloudflare Pages, and the
 server (five Supabase Edge Functions: match, search, publish, edit, delete) runs against the
-**real** Spotify and database. Phase 11 (benchmark and demo) is in progress. Solo capstone for
+**real** Spotify and database. The PRD §8 benchmark is done: 92.3% matched, 0 wrong
+(`docs/research/match-benchmark.md`). Solo capstone for
 IST300, Syracuse University, Fall 2026. See *Phases* below.
 
 **Live URL:** https://crossfade-e0a.pages.dev. Every push to `main` deploys it
@@ -128,7 +129,7 @@ Each phase links to what it produced. Dates are from the commit history.
 | 8 | **Outside services** | Oct 29–Nov 3 | Read Apple's public share page, no key (ADR 0012); first outside call (ADR 0013); pay for Spotify Premium (ADR 0014) | Done |
 | 9 | **The bridge: `create-link`** | Nov 5–19 | Apple reader, R2 matching, steps 1–9 with retries and cleanup, a dry run against a real playlist (ADR 0015) | Done |
 | 10 | **Deploy and go live** | Nov 19–29 | Spotify credentials; the links/builds migration; three Edge Functions with edit-before-publish (ADR 0029); Create, the friend's page and Made by me on the real database (ADR 0031); Cloudflare Pages (ADR 0027); `docs/test-plan.md` | **Done** (CP-M4) |
-| 11 | **After the gate, and the benchmark** | Dec 2 → | One Playlists list and a welcome screen (ADR 0034, 0035); Friends and profiles (ADR 0036, 0037); Send to Spotify, Apple Music or YouTube Music (ADR 0038, 0039); delete removes the Spotify playlist (ADR 0040); the match-rate benchmark (PRD §8) on 5 playlists, then the six-shot screen recording | In progress: benchmark and recording left |
+| 11 | **After the gate, and the benchmark** | Dec 2 → | One Playlists list and a welcome screen (ADR 0034, 0035); Friends and profiles (ADR 0036, 0037); Send to Spotify, Apple Music or YouTube Music (ADR 0038, 0039); delete removes the Spotify playlist (ADR 0040); the match-rate benchmark (PRD §8) on 5 playlists, 183 songs: 92.3% matched, 0 wrong (ADR 0041 fixed `feat.` searches); then the six-shot screen recording | Benchmark done; recording left |
 
 ### Phase 9 on screen
 
