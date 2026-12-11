@@ -57,6 +57,23 @@ that's a PRD R2 change and needs its own ADR. If no, today's behavior is right a
   make links either. The script now waits 30 s between playlists (`--pause`). Don't run it close to a demo.
 - **Apple's own playlists change.** Benchmark with playlists a person made, not Heavy Rotation or Replay.
 
+## Next
+
+None of the 14 will be filled with a different recording (PRD R2). Some may be the same recording that the
+matching missed. These are guesses until someone listens to them, and each change needs its own ADR, tests
+and a benchmark rerun:
+
+- **Purple Rain (×2):** likely the same recording, credited to a different artist name on Spotify.
+  Possible fix: let R2's artist check accept a band's lead artist ("Prince & The Revolution" → "Prince").
+- **Kiss Me Thru the Phone:** Spotify returned no candidates at all, though it very likely has the song.
+  The artist name "Soulja Boy Tell 'Em" probably breaks the search. Possible fix: retry with a shorter
+  artist name when the first search returns nothing.
+- **Time to Pretend, I Don't F\*\*k With You:** Spotify has a song with the same name that failed the length
+  or explicit check. Listen first: if they're the same recording, look at why R2 refused them.
+- **Remasters (7):** waiting on the founder's decision (above).
+- **Don't You Worry Child (Radio Edit only), Hit the Quan (Original Version only):** different versions.
+  Staying unmatched is correct.
+
 ## Checking by hand
 
 For each row, open the Spotify link and mark **Right?**: `✓` the same recording, or `✗` with why: a different
